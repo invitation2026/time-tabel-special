@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080808">
+<title>Study Command Center</title>
+<style>
+:root{--bg:#080808;--panel:#111;--panel2:#171717;--line:#292929;--text:#f2f2f2;--muted:#969696;--soft:#cfcfcf;--accent:#e8e8e8;--red:#d77c7c;--redbg:#281717;--green:#91c9a2;--greenbg:#142219;--amber:#d8b77a;--amberbg:#282115;--blue:#91a9d9;--radius:16px;--shadow:0 18px 50px rgba(0,0,0,.28)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #aaa;outline-offset:2px}.hidden{display:none!important}.app{max-width:1440px;margin:0 auto;padding:20px 24px 56px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:4px 0 18px;border-bottom:1px solid var(--line)}.brand{display:flex;align-items:center;gap:12px}.brand-mark{width:38px;height:38px;border:1px solid #444;border-radius:12px;display:grid;place-items:center;background:#151515;font-weight:800;letter-spacing:-1px}.brand h1{font-size:16px;margin:0;font-weight:700;letter-spacing:-.35px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;margin-top:2px}.top-meta{display:flex;align-items:center;gap:18px}.clock{text-align:right}.clock strong{display:block;font-size:17px;font-variant-numeric:tabular-nums;letter-spacing:.3px}.clock span{color:var(--muted);font-size:11px}.cloud-pill,.icon-button,.nav button,.button,.chip,.mini-button{border:1px solid var(--line);background:#111;color:var(--text);border-radius:10px}.cloud-pill{padding:8px 11px;display:flex;align-items:center;gap:8px;font-size:11px;color:#bbb}.dot{width:7px;height:7px;border-radius:50%;background:#777}.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}.icon-button{width:38px;height:38px;position:relative;display:grid;place-items:center;font-size:16px}.count{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:#d6d6d6;color:#111;font-size:10px;font-weight:800;display:grid;place-items:center}.hero{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(250px,.75fr);gap:14px;padding:22px 0 16px}.hero-main,.hero-next{background:linear-gradient(145deg,#151515,#101010);border:1px solid var(--line);border-radius:var(--radius);padding:21px;min-height:148px}.eyebrow{font-size:10px;color:#8f8f8f;text-transform:uppercase;letter-spacing:1.6px;font-weight:750}.hero-main h2{font-size:clamp(24px,3vw,34px);letter-spacing:-1px;line-height:1.15;margin:8px 0}.hero-main p,.hero-next p{color:var(--muted);margin:0;font-size:12px}.hero-line{display:flex;align-items:center;gap:9px;margin-top:15px;flex-wrap:wrap}.hero-line .chip{font-size:10px;padding:6px 9px;border-radius:8px;color:#bbb}.hero-next{display:flex;flex-direction:column;justify-content:space-between}.hero-next strong{display:block;font-size:19px;margin:7px 0 4px}.hero-next .time-label{font-size:11px;color:var(--muted)}.nav{display:flex;gap:6px;overflow:auto;border-bottom:1px solid var(--line);padding:0 0 12px;margin-bottom:18px}.nav button{white-space:nowrap;padding:9px 13px;color:#aaa;background:transparent;border-color:transparent;font-size:12px}.nav button.active{background:#202020;border-color:#363636;color:#fff}.view{display:none}.view.active{display:block;animation:show .18s ease}@keyframes show{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin:10px 0 14px}.section-head h2{font-size:20px;letter-spacing:-.5px;margin:0}.section-head p{margin:4px 0 0;color:var(--muted);font-size:12px}.muted{color:var(--muted)}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:13px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px 15px}.stat label{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}.stat strong{display:block;font-size:25px;margin-top:5px;letter-spacing:-.6px;font-variant-numeric:tabular-nums}.stat small{font-size:10px;color:#777}.columns{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(280px,.8fr);gap:13px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:17px;margin-bottom:13px;min-width:0}.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.panel-head h3{margin:0;font-size:14px}.panel-head small{color:var(--muted);font-size:10px}.button{padding:9px 12px;font-size:11px;font-weight:650;transition:.15s}.button:hover,.mini-button:hover{background:#252525;border-color:#444}.button.primary{background:#e8e8e8;color:#101010;border-color:#e8e8e8}.button.primary:hover{background:#ccc}.button.danger{color:#e8b3b3;border-color:#553333;background:#1d1111}.button.ghost{background:transparent;color:#aaa}.button:disabled{opacity:.35;cursor:not-allowed}.mini-button{padding:6px 8px;font-size:10px;border-radius:8px}.actions{display:flex;flex-wrap:wrap;gap:7px}.action-row{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0 0}.task-list{display:flex;flex-direction:column;gap:8px}.task{display:grid;grid-template-columns:82px minmax(0,1fr) auto;gap:12px;align-items:center;background:#0d0d0d;border:1px solid #252525;border-radius:12px;padding:11px 12px;transition:.18s}.task.current{border-color:#686868;background:#171717;box-shadow:inset 3px 0 #d3d3d3}.task.overdue{border-color:#563333;background:linear-gradient(90deg,#211313,#101010)}.task.done{opacity:.63}.task-time{font-size:11px;color:#bcbcbc;font-variant-numeric:tabular-nums}.task-time small{display:block;color:#777;font-size:9px}.task-title{font-size:12px;font-weight:700}.task-detail{font-size:10px;color:var(--muted);margin-top:2px;display:-webkit-box;line-clamp:2;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.task-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.tag{font-size:9px;padding:4px 7px;border-radius:7px;border:1px solid #373737;color:#aaa;white-space:nowrap}.tag.good{color:var(--green);border-color:#314c39;background:var(--greenbg)}.tag.warn{color:var(--amber);border-color:#4f4229;background:var(--amberbg)}.tag.late{color:#e2a4a4;border-color:#593838;background:var(--redbg)}.empty{border:1px dashed #333;border-radius:12px;padding:20px;text-align:center;color:#777;font-size:12px}.subject-stack{display:grid;gap:9px}.subject-card{background:#0d0d0d;border:1px solid #282828;border-radius:12px;padding:13px}.subject-top{display:flex;justify-content:space-between;gap:10px;align-items:center}.subject-top strong{font-size:12px}.subject-card h4{font-size:13px;margin:9px 0 4px}.subject-card p{font-size:10px;color:#999;white-space:pre-line;margin:0}.progress{height:5px;background:#252525;border-radius:99px;overflow:hidden;margin-top:9px}.progress span{display:block;height:100%;width:0;background:#bbb;border-radius:99px}.notice{border:1px solid #3b3430;background:#181512;color:#c6b59c;border-radius:11px;padding:11px 13px;font-size:11px;margin:10px 0}.notice.red{border-color:#4d3030;background:#1d1212;color:#d8a7a7}.notice.green{border-color:#2d4435;background:#121b15;color:#a8c8b0}.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.toolbar input,.toolbar select,.field input,.field select,.field textarea{background:#080808;border:1px solid #343434;border-radius:9px;color:#f2f2f2;padding:9px 10px;font-size:12px}.toolbar input{max-width:180px}.field{display:grid;gap:6px;margin-bottom:12px}.field label{font-size:10px;color:#aaa;text-transform:uppercase;letter-spacing:.8px}.field input,.field select,.field textarea{width:100%}.field textarea{min-height:72px;resize:vertical}.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.subject-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:13px}.subject-tabs button{border:1px solid #333;background:#101010;color:#aaa;border-radius:9px;padding:8px 12px;font-size:11px}.subject-tabs button.active{background:#e5e5e5;color:#111;border-color:#e5e5e5}.roadmap-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.roadmap-day{border:1px solid #2a2a2a;background:#0d0d0d;border-radius:12px;padding:12px}.roadmap-day.today{border-color:#777}.roadmap-day.done{border-color:#31513a}.roadmap-day.skipped{border-color:#533535}.roadmap-day summary{list-style:none;display:flex;align-items:flex-start;gap:9px;cursor:pointer}.roadmap-day summary::-webkit-details-marker{display:none}.day-number{font-size:10px;color:#999;min-width:40px}.roadmap-day h4{margin:0;font-size:12px}.roadmap-day p{margin:7px 0 0;font-size:10px;color:#999;white-space:pre-line}.roadmap-day .day-status{margin-left:auto}.roadmap-day details[open] .expand{transform:rotate(180deg)}.expand{color:#777;margin-left:6px}.day-description{padding-top:9px;line-height:1.55}.calendar-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}.calendar-head strong{font-size:17px}.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.cal-label{text-align:center;color:#777;font-size:10px;padding:5px}.cal-day{min-height:84px;background:#0c0c0c;border:1px solid #272727;border-radius:9px;padding:7px;color:#bbb;text-align:left;display:flex;flex-direction:column;gap:6px}.cal-day:hover{border-color:#777}.cal-day.muted{opacity:.28}.cal-day.selected{border-color:#eee;background:#1b1b1b}.cal-day.today{box-shadow:inset 0 0 0 1px #777}.cal-day strong{font-size:11px}.cal-markers{display:flex;gap:3px;flex-wrap:wrap}.marker{width:6px;height:6px;border-radius:50%;background:#777}.marker.done{background:#8fbe9c}.marker.skipped{background:#cf8585}.marker.busy{background:#c3a56e}.cal-day small{font-size:8px;color:#777;margin-top:auto}.mode-row{display:flex;gap:7px;flex-wrap:wrap}.mode-row button.active{border-color:#bdbdbd;background:#242424;color:#fff}.backlog-item,.alert-item,.history-item{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px;border-bottom:1px solid #252525}.backlog-item:last-child,.alert-item:last-child,.history-item:last-child{border-bottom:0}.backlog-item strong,.alert-item strong,.history-item strong{font-size:12px}.backlog-item p,.alert-item p,.history-item p{font-size:10px;color:#888;margin:3px 0 0;white-space:pre-line}.backlog-item .actions{justify-content:flex-end}.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #333;border-radius:99px;padding:5px 8px;color:#aaa;font-size:9px}.calendar-detail{margin-top:14px}.routine-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.routine-card{background:#0d0d0d;border:1px solid #282828;border-radius:11px;padding:12px}.routine-card strong{font-size:12px}.routine-card p{margin:6px 0 0;font-size:10px;color:#999;white-space:pre-line}.study-method{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.method-card{background:#0d0d0d;border:1px solid #292929;border-radius:11px;padding:12px}.method-card strong{font-size:11px}.method-card p{font-size:10px;color:#999;white-space:pre-line;margin:7px 0 0}.level{font-size:10px;color:#c8b789}.footer{border-top:1px solid var(--line);margin-top:25px;padding-top:14px;color:#666;font-size:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.overlay{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.78);display:grid;place-items:center;padding:18px;backdrop-filter:blur(9px)}.modal{width:min(560px,100%);max-height:90vh;overflow:auto;background:#131313;border:1px solid #393939;border-radius:18px;box-shadow:var(--shadow);padding:19px}.modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:15px}.modal-head h3{font-size:16px;margin:0}.modal-body{font-size:12px;color:#b4b4b4;white-space:normal}.modal-body p{margin:6px 0 12px}.modal-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:15px}.close-x{border:0;background:transparent;color:#aaa;font-size:20px}.pin-card{width:min(390px,100%);background:#121212;border:1px solid #353535;border-radius:20px;padding:28px;box-shadow:var(--shadow);text-align:center}.pin-card .brand-mark{margin:0 auto 15px}.pin-card h2{margin:0;font-size:23px;letter-spacing:-.7px}.pin-card p{font-size:11px;color:#888;margin:7px 0 19px}.pin-card input{width:100%;text-align:center;letter-spacing:9px;font-size:22px;padding:12px;background:#080808;border:1px solid #383838;border-radius:10px;color:#fff}.pin-card button{margin-top:11px;width:100%}.pin-error{color:#d78b8b;min-height:17px;font-size:10px;margin-top:9px}.toast{position:fixed;z-index:200;bottom:20px;left:50%;transform:translateX(-50%);background:#ededed;color:#111;padding:10px 15px;border-radius:10px;font-size:11px;font-weight:700;box-shadow:var(--shadow);max-width:min(90vw,520px);text-align:center}.notif-panel{position:fixed;z-index:50;right:24px;top:78px;width:min(390px,calc(100vw - 28px));max-height:70vh;overflow:auto;background:#141414;border:1px solid #393939;border-radius:15px;padding:14px;box-shadow:var(--shadow)}.notif-panel h3{margin:2px 0 9px;font-size:14px}.rule-box{padding:12px;background:#0c0c0c;border:1px solid #2c2c2c;border-radius:11px;font-size:10px;color:#aaa;white-space:pre-wrap;overflow:auto}.kpi-inline{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:#888;font-size:10px}
+@media(max-width:900px){.hero,.columns{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.study-method{grid-template-columns:1fr}.roadmap-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.app{padding:13px 12px 40px}.topbar{align-items:flex-start}.top-meta{gap:8px}.clock strong{font-size:14px}.clock span{font-size:9px}.cloud-pill{padding:7px;font-size:9px}.brand h1{font-size:14px}.brand small{font-size:8px}.hero{padding-top:14px}.hero-main,.hero-next{padding:16px;min-height:unset}.hero-main h2{font-size:25px}.stats{gap:7px}.stat{padding:11px}.stat strong{font-size:22px}.section-head{align-items:flex-start;flex-direction:column}.task{grid-template-columns:58px minmax(0,1fr);gap:8px}.task-actions{grid-column:2;justify-content:flex-start}.task-time{font-size:10px}.form-grid,.routine-grid{grid-template-columns:1fr}.cal-day{min-height:64px;padding:5px}.cal-day small{display:none}.calendar{gap:3px}.notif-panel{right:10px;top:67px}.footer{font-size:9px}}
+</style>
+</head>
+<body>
+<div id="pinGate" class="overlay">
+  <div class="pin-card">
+    <div class="brand-mark">SC</div>
+    <h2>Study Command Center</h2>
+    <p>PIN se unlock karo. Firebase sync automatically connect hoga.</p>
+    <input id="pinInput" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="4 digit PIN" placeholder="••••">
+    <button class="button primary" id="pinUnlock">Unlock</button>
+    <div id="pinError" class="pin-error"></div>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark">SC</div><div><h1>Study Command Center</h1><small>Class XII · Commerce</small></div></div>
+    <div class="top-meta">
+      <div class="clock"><strong id="clock">--:--:--</strong><span id="todayLabel">Loading date…</span></div>
+      <div class="cloud-pill" title="Firebase connection status"><span class="dot" id="cloudDot"></span><span id="cloudText">Connecting…</span></div>
+      <button id="notificationsBtn" class="icon-button" aria-label="Notifications">♧<span id="notificationCount" class="count hidden">0</span></button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-main">
+      <div class="eyebrow" id="heroEyebrow">Today · Current activity</div>
+      <h2 id="heroTitle">Loading your day…</h2>
+      <p id="heroDesc">Schedule and study plan will appear here.</p>
+      <div class="hero-line"><span class="chip" id="dayChip">Plan Day —</span><span class="chip" id="routineChip">Routine</span><span class="chip" id="streakChip">0 day streak</span></div>
+    </div>
+    <div class="hero-next"><div><div class="eyebrow">Next up</div><strong id="nextTitle">Checking schedule…</strong><p id="nextDesc">Your next activity will appear here.</p></div><div class="time-label" id="nextTime">—</div></div>
+  </section>
+
+  <nav class="nav" id="mainNav">
+    <button class="active" data-view="home">Today</button>
+    <button data-view="schedule">Timetable</button>
+    <button data-view="roadmap">50-Day Plans</button>
+    <button data-view="calendar">Calendar</button>
+    <button data-view="backlog">Backlog <span id="navBacklogCount"></span></button>
+    <button data-view="history">History</button>
+    <button data-view="settings">Settings</button>
+  </nav>
+
+  <main>
+    <section class="view active" id="view-home">
+      <div class="stats">
+        <div class="stat"><label>Completed today</label><strong id="doneCount">0</strong><small>Marked done</small></div>
+        <div class="stat"><label>Needs attention</label><strong id="pendingCount">0</strong><small>Pending / overdue</small></div>
+        <div class="stat"><label>Backlog</label><strong id="backlogCount">0</strong><small>Topics awaiting a decision</small></div>
+        <div class="stat"><label>XP earned</label><strong id="xpCount">0</strong><small id="levelText">Level 1 · Getting started</small></div>
+      </div>
+      <div class="columns">
+        <div>
+          <div class="panel">
+            <div class="panel-head"><div><h3>Today's timeline</h3><small id="todaySub">Actual routine + study slots</small></div><button class="button ghost" data-go="schedule">Full timetable ↗</button></div>
+            <div id="todayTimeline" class="task-list"></div>
+            <div class="action-row"><button class="button" id="doneCurrentBtn">Mark current task done</button><button class="button" id="busyBlockBtn">Add busy block</button><button class="button" id="busyTimerBtn">Start open-ended busy timer</button></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div><h3>Today's study targets</h3><small>Full source topics and subtopics are kept in the plan</small></div><span class="tag" id="studyCapacityTag">—</span></div>
+            <div class="subject-stack" id="todaySubjects"></div>
+          </div>
+        </div>
+        <div>
+          <div class="panel">
+            <div class="panel-head"><div><h3>Day status</h3><small>School, holiday or missed day</small></div></div>
+            <div class="mode-row" id="dayModeButtons">
+              <button class="button" data-mode="school">School day</button>
+              <button class="button" data-mode="holiday">Holiday</button>
+              <button class="button" data-mode="missed">Missed school</button>
+            </div>
+            <div class="notice" id="modeNote">Saturday is variable. Sunday is always a holiday.</div>
+            <div class="panel-head" style="margin-top:17px"><div><h3>Focus streak</h3><small>XP is awarded for completing tasks</small></div><span class="level" id="levelBadge">LEVEL 1</span></div>
+            <div class="progress"><span id="xpProgress"></span></div>
+            <div class="kpi-inline" style="margin-top:8px"><span id="xpToNext">0 / 100 XP</span><span>·</span><span id="streakDetail">Complete a task to start.</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div><h3>Backlog to resolve</h3><small>Skipped topics stay visible until resolved</small></div><button class="button ghost" data-go="backlog">View all</button></div>
+            <div id="homeBacklog"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div><h3>Quick actions</h3></div></div>
+            <div class="actions"><button class="button" data-go="roadmap">Open 50-day plans</button><button class="button" data-go="calendar">Open calendar</button><button class="button" data-go="settings">Change Day 1 date</button></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-schedule">
+      <div class="section-head"><div><h2>Timetable</h2><p>Date-wise real routine, planned study, busy blocks and completion status.</p></div><div class="toolbar"><input id="scheduleDate" type="date"><button class="button" id="scheduleTodayBtn">Today</button></div></div>
+      <div class="panel">
+        <div class="panel-head"><div><h3 id="scheduleDayTitle">Daily schedule</h3><small id="scheduleDayDesc">Choose a date to inspect the full timeline.</small></div><div class="mode-row" id="scheduleModeButtons"><button class="button" data-mode="school">School</button><button class="button" data-mode="holiday">Holiday</button><button class="button" data-mode="missed">Missed</button></div></div>
+        <div class="notice" id="scheduleModeNotice"></div>
+        <div id="scheduleTimeline" class="task-list"></div>
+        <div class="action-row"><button class="button" id="scheduleAddBusy">Add busy block</button><button class="button" id="scheduleStartTimer">Start busy timer</button></div>
+      </div>
+      <div class="panel"><div class="panel-head"><div><h3>Weekly anchors</h3><small>Exact study blocks, breaks, tabla, meals and flexible time for each weekday.</small></div></div><div id="weeklyAnchors" class="routine-grid"></div></div>
+    </section>
+
+    <section class="view" id="view-roadmap">
+      <div class="section-head"><div><h2>50-Day Subject Plans</h2><p>All 50 original roadmap days with detailed subtopics, practice and revision targets.</p></div><div class="toolbar"><span class="tag" id="planDatesLabel">Day 1 date: 10 Dec 2026</span></div></div>
+      <div class="subject-tabs" id="subjectTabs"><button class="active" data-subject="acc">Accountancy</button><button data-subject="eco">Economics</button><button data-subject="bst">Business Studies</button></div>
+      <div class="panel"><div class="panel-head"><div><h3 id="roadmapHeading">Accountancy · Day 1–50</h3><small id="roadmapProgressText">Your progress will appear here.</small></div><span class="tag" id="roadmapCompletion">0 / 50 done</span></div><div class="progress"><span id="roadmapProgressBar"></span></div></div>
+      <div class="roadmap-grid" id="roadmapGrid"></div>
+      <div class="panel" style="margin-top:13px"><div class="panel-head"><div><h3>Original study method</h3><small>Learning cycles and anti-overload rules from your supplied plans.</small></div></div><div id="studyMethods" class="study-method"></div></div>
+    </section>
+
+    <section class="view" id="view-calendar">
+      <div class="section-head"><div><h2>Calendar</h2><p>Tap any date to inspect what was planned and what was completed.</p></div></div>
+      <div class="panel"><div class="calendar-head"><button class="button" id="prevMonth">←</button><strong id="monthTitle">Month Year</strong><button class="button" id="nextMonth">→</button></div><div class="calendar" id="calendarGrid"></div><div class="calendar-detail" id="calendarDayDetail"></div></div>
+    </section>
+
+    <section class="view" id="view-backlog">
+      <div class="section-head"><div><h2>Backlog</h2><p>Missed study topics remain here until you reschedule or complete them.</p></div><span class="tag warn" id="backlogSummary">0 pending</span></div>
+      <div class="panel"><div id="backlogItems"></div></div>
+      <div class="panel"><div class="panel-head"><div><h3>Rescheduled topics</h3><small>Extra catch-up sessions added to open windows.</small></div></div><div id="rescheduledItems"></div></div>
+    </section>
+
+    <section class="view" id="view-history">
+      <div class="section-head"><div><h2>History</h2><p>Past activity is grouped by the date it happened.</p></div><div class="toolbar"><input id="historyDate" type="date"><button class="button" id="historyTodayBtn">Today</button></div></div>
+      <div class="panel"><div class="panel-head"><div><h3 id="historyTitle">Date-wise activity</h3><small id="historyMeta">Done, skipped, rescheduled and busy events.</small></div></div><div id="historyList"></div></div>
+    </section>
+
+    <section class="view" id="view-settings">
+      <div class="section-head"><div><h2>Settings & connection</h2><p>Change the start date and review what the planner stores in Firebase.</p></div></div>
+      <div class="columns">
+        <div class="panel">
+          <div class="panel-head"><div><h3>50-day plan settings</h3><small>Day 1 controls the date for all three roadmaps.</small></div></div>
+          <div class="field"><label for="startDate">Day 1 start date</label><input id="startDate" type="date"></div>
+          <button class="button primary" id="saveSettingsBtn">Save settings to Firebase</button>
+          <div class="notice" style="margin-top:14px">Important capacity note: the supplied subject roadmaps each describe about 2 hours per subject per day. Your weekly routine has shorter windows on Tuesday/Thursday and fixed tabla commitments. The planner keeps all 50-day topics intact and shows the real shared study windows; it does not silently invent extra hours or move topics without your choice.</div>
+          <div class="panel-head" style="margin-top:18px"><div><h3>Weekly routine captured</h3><small>School-day and holiday patterns</small></div></div>
+          <div id="settingsRoutine" class="routine-grid"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h3>Firebase Realtime Database</h3><small id="firebaseDetail">Waiting for connection…</small></div><span class="tag" id="firebaseStatusTag">CONNECTING</span></div>
+          <div class="notice" id="firebaseNotice">Expected project: time-tabel-f975f · Realtime Database par direct sync.</div>
+          <button class="button" id="retryFirebaseBtn" type="button" style="margin-top:2px">Retry Firebase connection</button>
+          <button class="button" id="copyFirebaseUrlBtn" type="button" style="margin:8px 0 2px">Copy Realtime Database URL</button>
+          <p style="color:#888;font-size:10px;margin:10px 0 0">Database URL: <b>https://time-tabel-f975f-default-rtdb.firebaseio.com</b></p>
+          <p style="color:#999;font-size:10px;line-height:1.7;margin-top:10px">Storage paths: <b>studyCommandCenter/template</b> mein complete 150-day roadmap + weekly routine; <b>studyCommandCenter/progress</b> mein task status, busy blocks, backlog, history, XP, day modes aur settings. Changes automatically cloud sync hote hain.</p>
+          <div class="notice red" style="margin-top:13px">Security warning: tumhare current Realtime Database Rules public hain. Is setting mein internet par koi bhi database data read, edit ya delete kar sakta hai. PIN 1010 sirf screen lock hai, Firebase security nahi. Is build mein no-sign-up direct connection use ho raha hai, isliye current public rules ke saath personal data private nahi rahega. Sensitive information yahan store mat karna.</div>
+          <p style="color:#888;font-size:10px;line-height:1.7">Agar future mein Rules ko private/authenticated karoge, direct unauthenticated sync permission-denied dega. Us waqt authenticated user-based rules aur sign-in setup zaroori hoga.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><span>STUDY COMMAND CENTER · CLASS XII COMMERCE</span><span>Two files only · index.html + script.js · Firebase Realtime Database</span></footer>
+</div>
+
+<div id="notificationsPanel" class="notif-panel hidden"><div class="panel-head"><h3>Notifications & alerts</h3><button class="mini-button" id="markAlertsRead">Mark all read</button></div><div id="notificationList"></div></div>
+<div id="modalOverlay" class="overlay hidden"><div class="modal"><div class="modal-head"><h3 id="modalTitle">Details</h3><button class="close-x" id="modalClose" aria-label="Close">×</button></div><div class="modal-body" id="modalBody"></div><div class="modal-actions" id="modalActions"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

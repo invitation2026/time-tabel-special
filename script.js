@@ -1,0 +1,598 @@
+/* Study Command Center — planner template and progress sync directly to Firebase Realtime Database. */
+const $ = (id) => document.getElementById(id);
+const DAY_MS = 86400000;
+const SUBJECTS = {
+  acc: {name:'Accountancy', short:'ACC', marks:'80 theory + 20 project', target:'75+/80 theory · 20/20 project', color:'silver'},
+  eco: {name:'Economics', short:'ECO', marks:'80 theory + 20 project', target:'75+/80 theory · 20/20 project', color:'silver'},
+  bst: {name:'Business Studies', short:'BST', marks:'80 theory + 20 project', target:'75+/80 theory · 20/20 project', color:'silver'}
+};
+const DEFAULT_START_DATE = '2026-12-10';
+let ROADMAPS = {"acc":{"1":{"title":"Accounting Basics","detail":"Accounting equation, assets, liabilities, capital, drawings, income, expenses"},"2":{"title":"Debit and Credit","detail":"Golden rules, modern approach, journal entries, ledger posting"},"3":{"title":"Basic Accounts","detail":"Trial balance, Profit and Loss Account, Balance Sheet, capital account"},"4":{"title":"Foundation Practice","detail":"Basic journal questions, ledger, trial balance and error identification"},"5":{"title":"Partnership Basics","detail":"Meaning, features, Partnership Deed, Indian Partnership Act 1932, provisions in absence of deed"},"6":{"title":"Capital Accounts","detail":"Fixed Capital Method, Fluctuating Capital Method, Capital Account, Current Account"},"7":{"title":"Profit Appropriation","detail":"P&L Appropriation Account, interest on capital, drawings, partner salary, commission, interest on partner's loan, guarantee of profit"},"8":{"title":"Past Adjustments","detail":"Rectification of past adjustments, omitted items, adjustment journal entries, complete numerical practice"},"9":{"title":"Goodwill Basics","detail":"Meaning, nature, factors affecting goodwill, need for valuation"},"10":{"title":"Valuation Methods","detail":"Average Profit Method, Super Profit Method, Capitalisation Method"},"11":{"title":"Goodwill Practice","detail":"Adjusted profits, abnormal items, valuation numericals, adjustment through partners' capital/current accounts"},"12":{"title":"Ratio Calculation","detail":"Old ratio, new ratio, sacrificing ratio, gaining ratio"},"13":{"title":"Accounting Adjustments","detail":"Goodwill treatment, accumulated profits, reserves, accumulated losses"},"14":{"title":"Revaluation","detail":"Revaluation Account, reassessment of assets and liabilities, revised Balance Sheet, mixed numericals"},"15":{"title":"Admission Basics","detail":"New partner, new ratio, sacrificing ratio, goodwill adjustment"},"16":{"title":"Goodwill Treatment","detail":"Premium method, goodwill adjustments, hidden goodwill, relevant AS 26 treatment"},"17":{"title":"Revaluation","detail":"Increase/decrease in assets, liabilities, unrecorded assets and liabilities, Revaluation Account"},"18":{"title":"Reserves and Capital","detail":"Accumulated profits/losses, reserves, capital adjustment, cash brought in or withdrawn"},"19":{"title":"Final Accounts","detail":"Partners' capital/current accounts, Balance Sheet after admission, comprehensive questions"},"20":{"title":"Retirement Basics","detail":"New ratio, gaining ratio, goodwill treatment"},"21":{"title":"Adjustments","detail":"Revaluation of assets and liabilities, reserves, accumulated profits and losses"},"22":{"title":"Capital Settlement","detail":"Capital adjustment, retiring partner's loan account, payment and settlement"},"23":{"title":"Death of Partner","detail":"Deceased partner's share of profit till date of death, time basis, sales basis, capital account, executor's account"},"24":{"title":"Comprehensive Practice","detail":"Retirement and death combined questions, Balance Sheet, loan and executor accounts"},"25":{"title":"Dissolution Basics","detail":"Meaning, types, dissolution of partnership vs firm, Realisation Account format"},"26":{"title":"Realisation Account","detail":"Transfer of assets and liabilities, realisation of assets, settlement of liabilities"},"27":{"title":"Special Treatments","detail":"Unrecorded assets/liabilities, expenses, assets taken over by partners, liabilities taken over by partners"},"28":{"title":"Final Settlement","detail":"Partners' Capital Accounts, Cash/Bank Account, complete dissolution questions"},"29":{"title":"Share Capital Basics","detail":"Features and types of companies, meaning of shares, equity shares, preference shares, types of share capital, issue at par and premium"},"30":{"title":"Issue of Shares","detail":"Application, allotment, calls, oversubscription, undersubscription, pro-rata allotment"},"31":{"title":"Advanced Share Entries","detail":"Calls in advance, calls in arrears (excluding interest), issue for consideration other than cash"},"32":{"title":"Forfeiture and Reissue","detail":"Forfeiture, reissue, Capital Reserve, Balance Sheet disclosure, private placement, ESOP, sweat equity"},"33":{"title":"Debenture Basics","detail":"Meaning, types, issue at par, premium and discount, issue for consideration other than cash"},"34":{"title":"Advanced Treatment","detail":"Collateral security, interest on debentures, terms of redemption, writing off discount/loss on issue, Balance Sheet treatment"},"35":{"title":"Company Financial Statements","detail":"Meaning, nature, uses, Balance Sheet, Statement of Profit and Loss, Schedule III, major and minor headings"},"36":{"title":"Financial Statement Analysis","detail":"Meaning, objectives, importance, limitations, Comparative Statements, Common Size Statements, formats and calculations"},"37":{"title":"Ratio Fundamentals","detail":"Meaning, objectives, advantages, classification, formula notebook, Liquidity Ratios: Current Ratio and Quick Ratio"},"38":{"title":"Solvency Ratios","detail":"Debt-Equity Ratio, Total Assets to Debt Ratio, Proprietary Ratio, Interest Coverage Ratio, Debt to Capital Employed Ratio"},"39":{"title":"Activity Ratios","detail":"Inventory Turnover, Trade Receivables Turnover, Trade Payables Turnover, Fixed Asset Turnover, Net Asset Turnover, Working Capital Turnover"},"40":{"title":"Profitability Ratios","detail":"Gross Profit Ratio, Operating Ratio, Operating Profit Ratio, Net Profit Ratio, Return on Investment, interpretation and adjustment-based questions"},"41":{"title":"Introduction","detail":"Meaning, objectives, benefits, Cash and Cash Equivalents, Operating, Investing and Financing Activities"},"42":{"title":"Operating Activities","detail":"Indirect Method, profit before tax, non-cash items, non-operating items, working capital changes"},"43":{"title":"Investing and Financing","detail":"Purchase/sale of assets, investments, issue of shares/debentures, dividend, interest and tax adjustments"},"44":{"title":"Complete Cash Flow","detail":"Depreciation, profit/loss on sale, tax, dividend, working capital adjustments, complete Balance Sheet-based questions"},"45":{"title":"Project File and Viva","detail":"Project file: 12 marks. Viva voce: 8 marks. Complete/check the file, revise important concepts, prepare presentation and viva questions. If school project is already complete, use this day for additional numerical practice."},"46":{"title":"Partnership Fundamentals + Goodwill + Change in Ratio","detail":"Mixed numerical test"},"47":{"title":"Admission + Retirement + Death","detail":"Complete long questions"},"48":{"title":"Dissolution + Share Capital + Debentures","detail":"Journal entries and comprehensive questions"},"49":{"title":"Complete syllabus examination","detail":"Official 2026–27 Sample Paper, timed 3-hour attempt"},"50":{"title":"Sample Paper Analysis","detail":"Marking scheme, wrong answers, weak concepts, formulas, final corrections"}},"eco":{"1":{"title":"Introduction to Macroeconomics and Basic Concepts","detail":"Topics:\nMeaning of Macroeconomics.\nScope and importance of Macroeconomics.\nConsumption goods.\nCapital goods.\nFinal goods.\nIntermediate goods.\nConsumer goods vs capital goods.\nStock and Flow variables.\nGross Investment.\nDepreciation.\nNet Investment.\nSubtopic understanding:\nFinal goods aur intermediate goods mein difference.\nCapital goods aur consumer durable goods ka difference.\nStock aur flow variables with examples.\nGross investment aur net investment ka relationship.\nDepreciation ka meaning aur importance.\nPractice: 15–20 conceptual MCQs and classification-based questions."},"2":{"title":"Circular Flow of Income","detail":"Topics:\nMeaning of circular flow of income.\nTwo-sector economy.\nHouseholds.\nFirms.\nReal flow.\nMoney flow.\nFactor services.\nFactor payments.\nConsumption expenditure.\nProduction and income relationship.\nSubtopics:\nHouseholds provide land, labour, capital and entrepreneurship.\nFirms pay rent, wages, interest and profit.\nHouseholds purchase goods and services.\nFirms receive consumption expenditure.\nReal flow vs money flow.\nTwo-sector circular flow diagram.\nPractice: Draw and explain the complete circular flow diagram independently."},"3":{"title":"National Income Measurement: Value Added Method","detail":"Topics:\nProduction method.\nValue Added Method.\nGross Value Added.\nValue of Output.\nIntermediate Consumption.\nGross Value Added at Market Price.\nNet Value Added.\nSubtopics:\nCalculation of value of output.\nCalculation of intermediate consumption.\nGross Value Added.\nNet Value Added.\nPrecautions while calculating national income.\nTreatment of intermediate and final goods.\nAvoiding double counting.\nNumerical Practice: Minimum 8–10 questions, including adjustment-based questions."},"4":{"title":"Income Method","detail":"Topics:\nMeaning of Income Method.\nFactor incomes.\nCompensation of employees.\nRent.\nInterest.\nProfit.\nMixed income of self-employed.\nOperating surplus.\nNet factor income from abroad.\nSubtopics:\nComponents of factor income.\nInclusion and exclusion of transfer payments.\nDomestic income vs national income.\nFactor income vs non-factor income.\nPrecautions of Income Method.\nNumerical Practice: 8–10 questions with different missing components."},"5":{"title":"Expenditure Method","detail":"Topics:\nMeaning of Expenditure Method.\nPrivate Final Consumption Expenditure.\nGovernment Final Consumption Expenditure.\nGross Domestic Capital Formation.\nGross Fixed Capital Formation.\nChange in Stock.\nNet Exports.\nNet Investment.\nFinal Expenditure.\nSubtopics:\nClassification of expenditure.\nCalculation of GDP at Market Price.\nTreatment of exports and imports.\nTreatment of change in stocks.\nPrecautions of Expenditure Method.\nNumerical Practice: 8–10 questions."},"6":{"title":"National Income Aggregates and GDP","detail":"Topics:\nGDP.\nGNP.\nNDP.\nNNP.\nMarket Price.\nFactor Cost.\nNet Indirect Taxes.\nNet Factor Income from Abroad.\nNominal GDP.\nReal GDP.\nGDP Deflator.\nImportant subtopics:\nDomestic vs National.\nGross vs Net.\nMarket Price vs Factor Cost.\nReal GDP vs Nominal GDP.\nGDP Deflator calculation.\nConversion between different national income aggregates.\nFormula Notebook:\nAll formulas, conversions and adjustments ko ek jagah compile karna hai."},"7":{"title":"National Income Complete Revision","detail":"Topics:\nAll three methods.\nAll aggregates.\nGDP Deflator.\nGDP and Welfare.\nConceptual differences.\nPrecautions.\nMixed numerical questions.\nTest:\n15 MCQs.\n5 numerical questions.\n2 short-answer questions.\n1 long numerical question.\nCompletion target: National Income ke questions mein method identify karne aur correct adjustment lagane mein confidence hona chahiye.\nPHASE 2 – Money and Banking\nDays 8–10 | 3 Days | 6 Marks\nRe: Money creation flow charts\ngroups.google.com"},"8":{"title":"Money and Money Supply","detail":"Topics:\nMeaning of Money.\nFunctions of Money.\nMedium of Exchange.\nMeasure of Value.\nStore of Value.\nStandard of Deferred Payments.\nMoney Supply.\nCurrency held by the public.\nNet demand deposits held by commercial banks.\nSubtopics:\nBarter system.\nDouble coincidence of wants.\nDifficulties of barter system.\nHow money solves barter problems.\nFunctions of money with examples.\nComponents of money supply.\nPractice: Conceptual MCQs, assertion-reason and difference-based questions."},"9":{"title":"Money Creation by Commercial Banks","detail":"Topics:\nCommercial Banking System.\nPrimary Deposits.\nBank Reserves.\nCash Reserve Ratio.\nCredit Creation.\nMoney Multiplier.\nSubtopics:\nHow banks create credit.\nRole of reserves.\nRole of CRR.\nCredit creation mechanism.\nRelationship between CRR and credit creation.\nMoney multiplier calculations.\nNumerical Practice: 8–10 questions."},"10":{"title":"Central Bank and RBI","detail":"Topics:\nMeaning of Central Bank.\nReserve Bank of India.\nBank of Issue.\nGovernment's Bank.\nBanker's Bank.\nController of Credit.\nCredit Control Instruments:\nBank Rate.\nCash Reserve Ratio (CRR).\nStatutory Liquidity Ratio (SLR).\nRepo Rate.\nReverse Repo Rate.\nOpen Market Operations.\nMargin Requirement.\nSubtopics:\nQuantitative vs qualitative instruments.\nExpansionary monetary policy.\nContractionary monetary policy.\nImpact on money supply and credit.\nImpact of RBI action on aggregate demand.\nDay-end test: Money and Banking complete chapter test.\nPHASE 3 – Determination of Income and Employment\nDays 11–16 | 6 Days | 12 Marks\nWhat is effective demand? explain with the help of diagram how it is decided by the agreegate demand and - Brainly.in\nInvestment Multiplier | Working of Investment Multiplier - Khan Study\nWhat is Excess Demand? - GeeksforGeeks\n6\nYe Macroeconomics ka highest-weightage chapter hai. Isko sirf theory se nahi, numerical practice se prepare karna hai."},"11":{"title":"Aggregate Demand","detail":"Topics:\nMeaning of Aggregate Demand.\nAggregate Demand in a two-sector economy.\nConsumption.\nInvestment.\nComponents of AD.\nAutonomous Investment.\nInduced Consumption.\nRelationship between Income and AD.\nSubtopics:\nConsumption expenditure.\nInvestment expenditure.\nAD schedule.\nAD curve.\nMovement along AD curve.\nChanges in AD.\nPlanned and unplanned changes in inventories."},"12":{"title":"Consumption and Saving Functions","detail":"Topics:\nConsumption Function.\nSaving Function.\nAverage Propensity to Consume (APC).\nMarginal Propensity to Consume (MPC).\nAverage Propensity to Save (APS).\nMarginal Propensity to Save (MPS).\nSubtopics:\nAutonomous consumption.\nInduced consumption.\nConsumption function equation.\nSaving function equation.\nAPC and MPC calculations.\nAPS and MPS calculations.\nRelationships between APC, MPC, APS and MPS.\nImportant relationships:\nAPC + APS = 1.\nMPC + MPS = 1.\nPractice: 8–12 numericals and relationship-based questions."},"13":{"title":"Equilibrium Level of Income","detail":"Topics:\nEquilibrium Output.\nEquilibrium Income.\nAggregate Demand and Aggregate Supply.\nAD = AS approach.\nSaving-Investment approach.\nEx-Ante Saving.\nEx-Ante Investment.\nInventory Changes.\nSubtopics:\nEquilibrium determination.\nUnderemployment equilibrium.\nAdjustment mechanism.\nPlanned investment and actual investment.\nIncrease and decrease in equilibrium income.\nPractice: Graphical and numerical equilibrium questions."},"14":{"title":"Investment Multiplier","detail":"Topics:\nMeaning of Investment Multiplier.\nMultiplier Mechanism.\nRelationship between MPC and Multiplier.\nRelationship between MPS and Multiplier.\nChange in Investment.\nChange in Income.\nSubtopics:\nFormula of multiplier.\nCalculation using MPC.\nCalculation using MPS.\nChange in investment.\nChange in equilibrium income.\nMultiplier mechanism through successive rounds of expenditure.\nNumerical Practice: 10–12 questions."},"15":{"title":"Full Employment, Excess Demand and Deficient Demand","detail":"Topics:\nFull Employment.\nInvoluntary Unemployment.\nExcess Demand.\nDeficient Demand.\nInflationary Gap.\nDeflationary Gap.\nSubtopics:\nFull employment equilibrium.\nEquilibrium below full employment.\nCauses of excess demand.\nCauses of deficient demand.\nEffects on output.\nEffects on employment.\nEffects on general price level.\nDiagram-based interpretation."},"16":{"title":"Measures to Correct Excess and Deficient Demand","detail":"Topics:\nFiscal Measures.\nMonetary Measures.\nGovernment Expenditure.\nTaxation.\nMoney Supply.\nCredit Availability.\nRBI Policy.\nSubtopics:\nHow government spending corrects deficient demand.\nHow taxes affect aggregate demand.\nHow RBI changes money supply.\nHow credit control affects investment.\nCorrecting excess demand.\nCorrecting deficient demand.\nFinal Chapter Test:\n15 MCQs.\n5 numerical problems.\n2 diagram-based questions.\n2 application-based answers.\n1 complete case study.\nPHASE 4 – Government Budget and the Economy\nDays 17–19 | 3 Days | 6 Marks\nThe Government Budget and the Economy · Philoid\nphiloid.com"},"17":{"title":"Government Budget Basics","detail":"Topics:\nMeaning of Government Budget.\nObjectives of Government Budget.\nAllocation of Resources.\nRedistribution of Income.\nEconomic Stability.\nEconomic Growth.\nPublic Welfare.\nSubtopics:\nRevenue Receipts.\nCapital Receipts.\nTax Revenue.\nNon-Tax Revenue.\nBorrowings.\nRecovery of Loans.\nDisinvestment.\nPractice: Classification-based MCQs and short answers."},"18":{"title":"Government Expenditure and Budget Deficits","detail":"Topics:\nRevenue Expenditure.\nCapital Expenditure.\nBalanced Budget.\nSurplus Budget.\nDeficit Budget.\nRevenue Deficit.\nFiscal Deficit.\nPrimary Deficit.\nImportant formulas:\n\\[ Revenue\\ Deficit = RE - RR \\]\n\\[ Fiscal\\ Deficit = TE - (RR + NDCR) \\]\n\\[ Primary\\ Deficit = Fiscal\\ Deficit - Interest\\ Payments \\]\nWhere:\nRE = Revenue Expenditure\nRR = Revenue Receipts\nTE = Total Expenditure\nNDCR = Non-debt Creating Capital Receipts\nPractice: Formula-based numericals and receipt/expenditure classification."},"19":{"title":"Complete Budget Revision","detail":"Topics:\nComplete budget classification.\nRevenue and capital items.\nAll three deficits.\nNumerical questions.\nBudget objectives.\nCase-based questions.\nTest: 15 MCQs + 5 numericals + 3 written answers.\nPHASE 5 – Balance of Payments\nDays 20–22 | 3 Days | 6 Marks\nBalance of Payment (BOP) Meaning, Types, Formula, Surplus & Deficit\ntestbook.com"},"20":{"title":"Balance of Payments Account","detail":"Topics:\nMeaning of Balance of Payments.\nComponents of Balance of Payments.\nCurrent Account.\nCapital Account.\nBalance of Trade.\nBalance of Payments Surplus.\nBalance of Payments Deficit.\nSubtopics:\nExport of goods.\nImport of goods.\nServices.\nIncome receipts and payments.\nTransfers.\nForeign investments.\nLoans and borrowings.\nCredit items and debit items.\nPractice: Transaction classification and credit/debit questions."},"21":{"title":"Foreign Exchange Rate","detail":"Topics:\nMeaning of Foreign Exchange.\nForeign Exchange Market.\nDemand for Foreign Currency.\nSupply of Foreign Currency.\nExchange Rate.\nDetermination of Exchange Rate.\nSubtopics:\nDemand curve of foreign currency.\nSupply curve of foreign currency.\nEquilibrium exchange rate.\nEffect of changes in demand and supply.\nAppreciation and depreciation concepts."},"22":{"title":"Exchange Rate Systems","detail":"Topics:\nFixed Exchange Rate.\nFlexible Exchange Rate.\nManaged Floating Exchange Rate.\nSubtopics:\nMeaning of fixed exchange rate.\nMeaning of flexible exchange rate.\nMerits and demerits of both systems.\nDetermination under free market forces.\nRole of the Central Bank.\nManaged floating system.\nFinal Test: Complete Balance of Payments unit with diagrams, MCQs and application-based questions.\nPART B – INDIAN ECONOMIC DEVELOPMENT\n40 Marks | Days 23–44\nIs section mein conceptual clarity, NCERT reading, keywords, examples, comparisons aur answer-writing sab important hain.\nPHASE 6 – Development Experience (1947–90) and Economic Reforms Since 1991\nDays 23–28 | 6 Days | 12 Marks\nThe Planting & Manufacture of Indigo in India by French photographer Oscar Mallitte - Allahabad, 1877 - Old Indian Photos\nआधुनिक भारत के निर्माता पंडित नेहरू के वे 5 फैसले जिन्होंने बदल दी देश की तस्वीर\nNew Economic Policy 1991: Reforms & Impact\n9"},"23":{"title":"Indian Economy on the Eve of Independence","detail":"Topics:\nState of Indian Economy before Independence.\nColonial Rule.\nAgricultural Sector.\nIndustrial Sector.\nForeign Trade.\nInfrastructure.\nSubtopics:\nLow agricultural productivity.\nZamindari System.\nCommercialisation of Agriculture.\nDecline of handicrafts.\nLimited industrial development.\nColonial trade policies.\nDrain of wealth.\nRailways and infrastructure."},"24":{"title":"Demographic and Economic Conditions","detail":"Topics:\nDemographic Condition.\nOccupational Structure.\nInfrastructure.\nNational Income Condition.\nPer Capita Income.\nEconomic Backwardness.\nSubtopics:\nLow literacy.\nHigh mortality.\nLow life expectancy.\nUnequal occupational distribution.\nAgricultural dependence.\nInfrastructure under British rule.\nMain problems inherited at independence.\nPractice: Short answers, source-based MCQs and assertion-reason questions."},"25":{"title":"Indian Economic System and Five-Year Plans","detail":"Topics:\nIndian Economic System.\nPlanning.\nFive-Year Plans.\nCommon Goals of Five-Year Plans.\nFour important goals:\nGrowth.\nModernisation.\nSelf-Reliance.\nEquity.\nSubtopics:\nMeaning of economic planning.\nImportance of planning.\nRole of the state.\nGrowth vs equity.\nModernisation of production.\nSelf-reliance and reduced dependence on imports."},"26":{"title":"Agriculture During 1950–1990","detail":"Topics:\nAgriculture Policies.\nInstitutional Reforms.\nLand Reforms.\nNew Agricultural Strategy.\nGreen Revolution.\nSubtopics:\nAbolition of intermediaries.\nTenancy reforms.\nLand ceilings.\nConsolidation of land holdings.\nModern farming techniques.\nHYV seeds.\nIrrigation.\nChemical fertilisers.\nAgricultural productivity.\nBenefits and limitations of Green Revolution."},"27":{"title":"Industrial Development and Foreign Trade","detail":"Topics:\nIndustrial Policy Resolution 1956.\nPublic Sector.\nPrivate Sector.\nSmall Scale Industries.\nForeign Trade.\nImport Substitution.\nSubtopics:\nIndustrialisation after independence.\nRole of public sector.\nIPR 1956 classification.\nSSI – role and importance.\nSmall scale industries and employment.\nProtection of domestic industries.\nImport substitution policy.\nBenefits and problems of industrial policy."},"28":{"title":"Economic Reforms Since 1991","detail":"Very important\nTopics:\nEconomic Crisis of 1991.\nNew Economic Policy.\nLiberalisation.\nPrivatisation.\nGlobalisation.\nDemonetisation.\nGoods and Services Tax (GST).\nSubtopics:\nLiberalisation\nRemoving unnecessary restrictions.\nIndustrial deregulation.\nFinancial sector reforms.\nTax reforms.\nPrivatisation\nMeaning.\nDisinvestment.\nRole of private sector.\nAdvantages and limitations.\nGlobalisation\nIntegration of domestic economy with world economy.\nForeign trade.\nForeign investment.\nMultinational corporations.\nAppraisal of LPG Reforms\nPositive effects.\nNegative effects.\nImpact on agriculture.\nImpact on industry.\nImpact on employment.\nImpact on foreign trade.\nAdditional prescribed concepts:\nDemonetisation.\nGST.\nMeaning and economic implications.\nChapter Test: Entire Unit 6 with chronology, MCQs, differences and long answers.\nPHASE 7 – Human Capital Formation in India\nDays 29–31 | 3 Days\nInfographic Human Capital Formation in India - Economics Class 12 - Commerce\nedurev.in"},"29":{"title":"Human Capital Formation","detail":"Topics:\nMeaning of Human Capital.\nHuman Capital Formation.\nPeople as a Resource.\nHuman Capital vs Physical Capital.\nHuman Capital and Economic Growth.\nSubtopics:\nEducation and productivity.\nSkill development.\nHuman capabilities.\nContribution of educated workers.\nRole of human capital in economic development."},"30":{"title":"Role of Education in Economic Development","detail":"Topics:\nEducation Sector in India.\nImportance of Education.\nEconomic Returns from Education.\nSocial Benefits of Education.\nSubtopics:\nEducation and productivity.\nEducation and employment.\nEducation and innovation.\nEducation and economic growth.\nDevelopment of primary, secondary and higher education.\nGrowth of education sector in India.\nEducational opportunities and access."},"31":{"title":"Human Capital Complete Revision","detail":"Topics:\nHuman capital formation.\nRole in economic development.\nEducation sector growth.\nImportant definitions.\nConceptual differences.\nNCERT-based questions.\nPractice:\n15 MCQs.\n5 short answers.\n2 long answers.\n1 case-based question.\nPHASE 8 – Rural Development\nDays 32–34 | 3 Days\nSHGs show the way to bridge India’s learning divide | Hindustan Times\nAgriculture Infrastructure Fund (AIF) 2026 — ₹1 Lakh Crore, 3% Interest, CGTMSE | Ask Kisan\nGujarat Govt Plans to Push for Organic Farming through School Text-Books\n10"},"32":{"title":"Rural Credit and Agricultural Marketing","detail":"Topics:\nMeaning of Rural Development.\nRural Credit.\nInstitutional Sources of Credit.\nNon-Institutional Sources.\nAgricultural Marketing.\nSubtopics:\nRural finance.\nMoneylenders and traditional credit.\nCooperative credit.\nCommercial banks.\nRegional Rural Banks.\nSelf Help Groups.\nMarketing infrastructure.\nAgricultural marketing problems.\nRole of cooperatives."},"33":{"title":"Agricultural Diversification","detail":"Topics:\nMeaning of Diversification.\nCrop Diversification.\nNon-Farm Employment.\nAnimal Husbandry.\nFisheries.\nHorticulture.\nSubtopics:\nImportance of diversification.\nReducing dependence on agriculture.\nAlternative income sources.\nAllied agricultural activities.\nRural livelihood opportunities.\nBenefits of non-farm employment."},"34":{"title":"Organic Farming and Rural Development","detail":"Topics:\nMeaning of Organic Farming.\nFeatures of Organic Farming.\nBenefits.\nLimitations.\nSustainable Agricultural Practices.\nComplete Rural Development.\nSubtopics:\nOrganic inputs.\nChemical-free farming.\nSoil fertility.\nEnvironmental benefits.\nMarketing challenges.\nProductivity and income implications.\nRural credit and marketing revision.\nTest: Entire Rural Development chapter.\nPHASE 9 – Employment: Growth, Informalisation and Other Issues\nDays 35–38 | 4 Days\nIndia's Job Quality Crisis: UPSC Current Affairs\niasgyan.in"},"35":{"title":"Understanding Employment","detail":"Topics:\nMeaning of Employment.\nWorkers.\nWorkforce.\nLabour Force.\nWorker Population Ratio.\nWorkforce Participation.\nEmployment Growth.\nSubtopics:\nWho is a worker?\nSelf-employed persons.\nRegular salaried employees.\nCasual wage labourers.\nChanges in employment structure.\nWorkforce distribution."},"36":{"title":"Formal and Informal Sectors","detail":"Topics:\nFormal Sector.\nInformal Sector.\nFormal Employment.\nInformal Employment.\nOrganised and Unorganised Sector.\nSubtopics:\nCharacteristics of formal sector.\nCharacteristics of informal sector.\nEmployment security.\nSocial security benefits.\nWorking conditions.\nInformalisation of workforce.\nChanges in workforce participation."},"37":{"title":"Unemployment and Employment Problems","detail":"Topics:\nUnemployment.\nDisguised Unemployment.\nSeasonal Unemployment.\nEducated Unemployment.\nUnderemployment.\nJobless Growth.\nEmployment Challenges.\nSubtopics:\nUnemployment in rural areas.\nUnemployment in urban areas.\nAgricultural dependence.\nInformal employment.\nProblems of workers.\nGender differences in employment participation."},"38":{"title":"Employment Policies and Complete Revision","detail":"Topics:\nEmployment Generation.\nEmployment Policies.\nFormalisation.\nGovernment Initiatives.\nEmployment Growth.\nProblems and Solutions.\nSubtopics:\nImportance of job creation.\nEmployment opportunities.\nSkill development.\nOrganised employment.\nPolicies to improve employment.\nWorkforce participation and sector-wise changes.\nTest: MCQs + case studies + 3-mark and 6-mark answers.\nPHASE 10 – Sustainable Economic Development\nDays 39–41 | 3 Days\nGridbeat Solgenics - Solar Energy Solutions India\nGlobal Warming: Definition, Causes, Effects, Diagram\nIndian Tractor Industry Records 10.5% Growth in June, Moderate Expansion Expected | Autocar Professional\n10"},"39":{"title":"Environment and Economic Development","detail":"Topics:\nMeaning of Environment.\nEconomic Development.\nSustainable Development.\nEnvironment and Economy Relationship.\nSubtopics:\nEnvironment as a resource supplier.\nEnvironment as a waste assimilator.\nLife-support functions.\nAesthetic functions.\nCarrying capacity.\nResource depletion.\nEnvironmental sustainability."},"40":{"title":"Environmental Problems","detail":"Topics:\nEnvironmental Degradation.\nPollution.\nGlobal Warming.\nClimate Change.\nNatural Resource Depletion.\nDeforestation.\nSubtopics:\nCauses of environmental degradation.\nEffects of economic development on environment.\nGreenhouse effect.\nGlobal warming.\nResource overuse.\nEnvironmental consequences.\nSustainable economic choices."},"41":{"title":"Strategies for Sustainable Development","detail":"Topics:\nSustainable Development Strategies.\nRenewable Energy.\nSolar Energy.\nWind Energy.\nTraditional Knowledge.\nOrganic Farming.\nResource Conservation.\nSubtopics:\nNon-conventional energy sources.\nCleaner production technologies.\nWaste management.\nSustainable agriculture.\nConservation of natural resources.\nLong-term development.\nEconomic and environmental balance.\nFinal chapter test: Definitions, causes, consequences, strategies and case-based questions.\nPHASE 11 – Development Experience of India: A Comparison with Neighbours\nDays 42–44 | 3 Days | 8 Marks\n- YouTube\nyoutube.com"},"42":{"title":"India, China and Pakistan: Introduction","detail":"Topics:\nComparative Development.\nIndia.\nChina.\nPakistan.\nDevelopment Strategies.\nEconomic Growth.\nSubtopics:\nDevelopment path of India.\nDevelopment path of China.\nDevelopment path of Pakistan.\nMajor economic reforms.\nDifferent development strategies.\nHistorical background of their economies."},"43":{"title":"Population and Sectoral Development","detail":"Topics:\nPopulation.\nEconomic Growth.\nSectoral Contribution.\nHuman Development Indicators.\nSubtopics:\nPopulation growth.\nDemographic indicators.\nGDP growth trends.\nAgriculture.\nIndustry.\nService sector.\nStructural changes in economies.\nHuman Development Indicators."},"44":{"title":"Comparative Study and Complete Revision","detail":"Topics:\nIndia vs China.\nIndia vs Pakistan.\nEconomic Growth.\nHuman Development.\nPopulation.\nSectoral Development.\nSubtopics:\nStrengths and limitations of each economy.\nComparative economic performance.\nHuman development comparisons.\nMajor conclusions.\nImportant data and trends prescribed in NCERT.\nCase-based questions.\nComparison tables.\nCompletion target: Without opening NCERT, India, China aur Pakistan ke major comparative points explain kar paana.\n3. Economics Project Work – 20 Marks"},"45":{"title":"Project and Viva","detail":"Economics project ke official marking scheme ke according:\nComponent\nMarks\nRelevance of Topic\n3\nKnowledge Content / Research Work\n6\nPresentation Technique\n3\nViva Voce\n8\nTotal\n20\nProject requirements:\nOne project per academic session.\nApproximately 3,500–4,000 words, excluding diagrams and graphs.\nIndependent research.\nRelevant data and sources.\nAnalysis and conclusions.\nProper bibliography and references.\nSuggested Class XII Project Topics\nHuman Development Index.\nContemporary Employment Situation in India.\nGoods and Services Tax and Its Impact on GDP.\nGovernment Budget and Its Components.\nRole of RBI in Control of Credit.\nOrganic Farming.\nSustainable Development Goals.\nComparative Study of Economies.\nTrends in Credit Availability in India.\nMinimum Support Prices.\nOfficial CBSE project guidelines mein ye topics aur additional suggested topics diye gaye hain.\nImportant: 3,500–4,000 words ki project file ek din mein zero se complete karne ka target nahi hai. Agar project pending hai, toh Days 23–44 ke beech selected study sessions ke last 15–20 minutes project ko dene hain. Day 45 final checking aur viva ke liye hai.\n4. Final 5 Days – Complete Economics Revision\nDays 46–50\nAb koi naya chapter start nahi karna. Sirf revision, application, exam practice aur mistakes correction.\nDay\nRevision Area\nWork\n46\nComplete Macroeconomics\nNational Income, Money, Income Determination, Budget and BoP\n47\nComplete Indian Economic Development\nAll 5 chapters/units and NCERT revision\n48\nMixed Practice\nMCQs, assertion-reason, diagrams, numericals and case studies\n49\nFull Sample Paper\n80 marks, 3 hours, exam conditions\n50\nPaper Analysis and Final Revision\nWrong answers, weak topics, formulas, keywords and final recall"},"46":{"title":"Macroeconomics Revision","detail":"Special priority:\nNational Income: All three methods and conversion formulas.\nMoney: Money multiplier and RBI instruments.\nIncome Determination: AD, AS, APC, MPC, APS, MPS and multiplier.\nGovernment Budget: Three deficit formulas.\nBalance of Payments: Current account, capital account and exchange rates."},"47":{"title":"Indian Economic Development Revision","detail":"Special priority:\n1947–1990: Planning, agriculture and industrial policies.\n1991: LPG reforms and appraisal.\nHuman Capital: Education and economic development.\nRural Development: Credit, marketing, diversification and organic farming.\nEmployment: Formal/informal and employment problems.\nSustainable Development: Environmental problems and strategies.\nComparison: India, China and Pakistan."},"48":{"title":"Mixed Practice","detail":"20 MCQs.\n5 assertion-reason questions.\n5 numerical questions.\n4 case-based questions.\n4 descriptive answers.\n2 diagram-based questions."},"49":{"title":"Full CBSE Sample Paper","detail":"Official sample paper:\nCBSE Economics Sample Paper 2026–27\nConditions:\n3 hours.\n80 marks.\nNo mobile.\nNo notes.\nNo external help.\nProper answer-sheet presentation."},"50":{"title":"Final Analysis","detail":"Check your paper using official marking scheme.\nIdentify lost marks.\nRe-solve wrong numerical questions.\nRevise all formulas.\nRevise important definitions.\nRevise NCERT keywords.\nReview important diagrams.\nRevise weak topics only.\nOfficial marking scheme:\nCBSE Economics Marking Scheme 2026–27\n5. Daily 2-Hour Study System\nEconomics mein sirf NCERT reading karna sufficient nahi hai. Har session mein understanding, recall, application aur written practice honi chahiye.\n120-Minute Economics Learning Cycle\nPrevious revision\n10 min\nKal ke topics ko book band karke recall karo.\nNew topic learning\n35 min\nConcept, definitions, examples and subtopics.\nShort break\n10 min\nWalk, water and fresh air. No scrolling.\nIndependent practice\n40 min\nMacro: numericals and diagrams. IED: NCERT questions and written answers.\nAnswer writing\n20 min\n3-mark/4-mark/6-mark questions, depending on the chapter.\nFinal recall\n5 min\nAaj kya padha, bina dekhe summarize karo.\nJab 3 hours available hon\nExtra one hour ko in activities mein use karna:\nMacroeconomics ke additional numericals.\nIED ke NCERT-based long answers.\nCase-study questions.\nDiagrams and graph practice.\nPrevious mistakes ki correction.\nNaya chapter unnecessary speed se complete nahi karna hai.\n6. Revision and Memory Retention System\nEconomics mein revision ko chapter complete hone ke baad tak postpone nahi karna.\nRevision\nTiming\nMethod\nR1\nSame day\n10-minute closed-book recall\nR2\nNext day\nPrevious topic quick revision\nR3\n3 days later\nMCQs + conceptual questions\nR4\n7 days later\nWritten test\nR5\n14 days later\nMixed chapter practice\nDo separate notebooks maintain karni hain:\nNotebook 1 – Macroeconomics Formula Book\nNational Income formulas.\nGDP aggregates.\nAPC, MPC, APS, MPS.\nInvestment multiplier.\nCredit creation.\nBudget deficit formulas.\n…"}},"bst":{"1":{"title":"Management Basics","detail":"Management Basics: Meaning, concept, features, objectives, organisational objectives, social objectives, personal objectives, effectiveness and efficiency, importance of management"},"2":{"title":"Nature of Management","detail":"Nature of Management: Management as Science, Art and Profession; characteristics of science, art and profession; comparison; management as a combination"},"3":{"title":"Levels and Functions","detail":"Levels and Functions: Top, Middle and Operational Management; Planning, Organising, Staffing, Directing and Controlling; Coordination, characteristics and importance"},"4":{"title":"Management Principles","detail":"Management Principles: Meaning, concept, nature and significance; general guidelines; importance and application"},"5":{"title":"Fayol's Principles – Part 1","detail":"Fayol's Principles – Part 1: Division of Work, Authority and Responsibility, Discipline, Unity of Command, Unity of Direction, Subordination of Individual Interest, Remuneration"},"6":{"title":"Fayol's Principles – Part 2","detail":"Fayol's Principles – Part 2: Centralisation and Decentralisation, Scalar Chain, Order, Equity, Stability of Personnel, Initiative, Esprit de Corps"},"7":{"title":"Taylor's Scientific Management","detail":"Taylor's Scientific Management: Principles – Science not Rule of Thumb, Harmony not Discord, Cooperation not Individualism, Development of Each Person; Techniques – Functional Foremanship, Standardisation and Simplification, Method Study, Motion Study, Time Study, Fatigue Study, Differential Piece Wage System; Taylor vs Fayol"},"8":{"title":"Business Environment Basics","detail":"Business Environment Basics: Meaning, concept, features, importance, identification of opportunities, threats, resources, planning and performance"},"9":{"title":"Dimensions","detail":"Dimensions: Economic, Social, Technological, Political and Legal Environment; Demonetisation – meaning, concept, features and implications"},"10":{"title":"Planning Basics","detail":"Planning Basics: Meaning, concept, features, importance and limitations of planning"},"11":{"title":"Planning Process","detail":"Planning Process: Setting objectives, developing premises, identifying alternative courses, evaluating alternatives, selecting alternatives, implementing the plan and follow-up action"},"12":{"title":"Types of Plans","detail":"Types of Plans: Objectives, Strategy, Policy, Procedure, Method, Rule, Budget and Programme; Single-use and Standing Plans; differences and applications"},"13":{"title":"Organising Basics","detail":"Organising Basics: Meaning, importance, organising as a process, steps in organising – identification and division of work, departmentalisation, assignment of duties, establishing reporting relationships"},"14":{"title":"Organisation Structure","detail":"Organisation Structure: Functional Structure, Divisional Structure, features, advantages, disadvantages, suitability and differences"},"15":{"title":"Organisation Types and Authority","detail":"Organisation Types and Authority: Formal and Informal Organisation; Delegation – authority, responsibility, accountability and importance; Decentralisation – meaning and importance; Delegation vs Decentralisation"},"16":{"title":"Staffing Basics","detail":"Staffing Basics: Meaning, concept, importance, staffing as part of Human Resource Management, specialised HRM activities, staffing process"},"17":{"title":"Recruitment","detail":"Recruitment: Meaning, sources of recruitment, Internal Sources – transfer and promotion; External Sources – direct recruitment, advertisement, employment exchanges, placement agencies, campus recruitment, recommendations, labour contractors, web publishing; merits and demerits"},"18":{"title":"Selection","detail":"Selection: Meaning, selection process, preliminary screening, selection tests, employment interview, reference checks, selection decision, medical examination, job offer and employment contract"},"19":{"title":"Training and Development","detail":"Training and Development: Meaning, importance, difference; On-the-job training, off-the-job training, induction, apprenticeship, internship and vestibule training"},"20":{"title":"Directing Basics","detail":"Directing Basics: Meaning, concept, importance and elements of directing – Supervision, Motivation, Leadership and Communication"},"21":{"title":"Motivation","detail":"Motivation: Meaning, importance, Maslow's Hierarchy of Needs – Physiological, Safety, Social, Esteem and Self-actualisation Needs"},"22":{"title":"Incentives","detail":"Incentives: Financial Incentives – Pay and allowances, productivity-linked wages, bonus, profit sharing, co-partnership, retirement benefits and perquisites; Non-Financial Incentives – Status, career advancement, recognition, job security, employee participation, job enrichment"},"23":{"title":"Leadership and Communication","detail":"Leadership and Communication: Meaning of leadership, authoritative, democratic and laissez-faire styles; communication process, formal and informal communication, barriers to communication and measures to overcome them"},"24":{"title":"Controlling Basics","detail":"Controlling Basics: Meaning, concept, importance, relationship between Planning and Controlling"},"25":{"title":"Controlling Process","detail":"Controlling Process: Setting performance standards, measurement of actual performance, comparing actual performance with standards, analysing deviations, taking corrective action"},"26":{"title":"Financial Management Basics","detail":"Financial Management Basics: Meaning, concept, role, objectives, wealth maximisation and importance"},"27":{"title":"Financial Decisions","detail":"Financial Decisions: Investment Decision, Financing Decision, Dividend Decision; factors affecting investment, financing and dividend decisions"},"28":{"title":"Financial Planning and Capital","detail":"Financial Planning and Capital: Meaning and importance of financial planning; Capital Structure and factors affecting it; Fixed Capital and its requirements; Working Capital and factors affecting its requirements"},"29":{"title":"Financial Market Basics","detail":"Financial Market Basics: Meaning, concept, functions, Money Market, Capital Market, Primary Market and Secondary Market; Money Market vs Capital Market; Primary vs Secondary Market"},"30":{"title":"Stock Exchange and SEBI","detail":"Stock Exchange and SEBI: Meaning of Stock Exchange, functions, trading procedure, dematerialisation, trading account, Demat account, broker, Securities and Exchange Board of India (SEBI), objectives and functions"},"31":{"title":"Marketing Basics","detail":"Marketing Basics: Meaning, concept, features, importance and functions of marketing; Marketing Philosophies – Production, Product, Selling, Marketing and Societal Marketing Concepts"},"32":{"title":"Marketing Mix and Product","detail":"Marketing Mix and Product: Meaning of Marketing Mix, 4 Ps; Product concept, branding, labelling and packaging – meaning, functions and importance"},"33":{"title":"Price","detail":"Price: Meaning, factors determining price – product cost, utility and demand, competition, government regulations, pricing objectives and marketing methods; Physical Distribution – concept and components"},"34":{"title":"Physical Distribution","detail":"Physical Distribution: Transportation, warehousing, inventory control and order processing; channels of distribution – direct and indirect channels; selection and role of intermediaries"},"35":{"title":"Promotion","detail":"Promotion: Promotion Mix; Advertising, Personal Selling, Sales Promotion and Public Relations; meaning, features, advantages, limitations and sales promotion techniques"},"36":{"title":"Consumer Protection Basics","detail":"Consumer Protection Basics: Meaning, concept, importance, Consumer Protection Act 2019, meaning of consumer, goods and services, consumer protection"},"37":{"title":"Consumer Rights and Responsibilities","detail":"Consumer Rights and Responsibilities: Right to Safety, Information, Choice, Be Heard, Seek Redressal and Consumer Education; responsibilities; who can file a complaint and against whom"},"38":{"title":"Consumer Redressal","detail":"Consumer Redressal: District, State and National Consumer Commissions; Central Consumer Protection Authority (CCPA); remedies available; consumer organisations and NGOs; consumer awareness"},"39":{"title":"Project Research and Content","detail":"Research, information collection, observations, data and project content. Choose one prescribed project category: Elements of Business Environment, Principles of Management, Stock Exchange or Marketing, according to school/teacher instructions."},"40":{"title":"Project File, Presentation and Viva","detail":"Final file checking, presentation preparation and viva questions. BST project is 20 marks, including viva voce."},"41":{"title":"Chapters 1, 2, 3 – Management Fundamentals","detail":"Chapters 1, 2, 3 – Management Fundamentals"},"42":{"title":"Chapters 4, 5 – Planning and Organising","detail":"Chapters 4, 5 – Planning and Organising"},"43":{"title":"Chapter 6 – Staffing","detail":"Chapter 6 – Staffing"},"44":{"title":"Chapters 7, 8 – Directing and Controlling","detail":"Chapters 7, 8 – Directing and Controlling"},"45":{"title":"Chapters 9, 10 – Financial Management and Financial Markets","detail":"Chapters 9, 10 – Financial Management and Financial Markets"},"46":{"title":"Chapters 11, 12 – Marketing and Consumer Protection","detail":"Chapters 11, 12 – Marketing and Consumer Protection"},"47":{"title":"Complete case-study practice, MCQs, assertion-reason and chapter tests","detail":"Complete case-study practice, MCQs, assertion-reason and chapter tests"},"48":{"title":"Full 80-mark official CBSE Sample Paper – 3 hours","detail":"Full 80-mark official CBSE Sample Paper – 3 hours"},"49":{"title":"Answer checking, marking scheme, mistake analysis and weak topics","detail":"Answer checking, marking scheme, mistake analysis and weak topics"},"50":{"title":"Complete final revision: definitions, features, importance, differences, processes and keywords","detail":"Complete final revision: definitions, features, importance, differences, processes and keywords"}}};
+// Firebase Web App + Realtime Database: time-tabel-f975f
+const FIREBASE_CONFIG = Object.freeze({
+  apiKey: 'AIzaSyBmeEY2poS6bKbNs1F2BiIoTFMbRD4o7Ak',
+  authDomain: 'time-tabel-f975f.firebaseapp.com',
+  databaseURL: 'https://time-tabel-f975f-default-rtdb.firebaseio.com',
+  projectId: 'time-tabel-f975f',
+  storageBucket: 'time-tabel-f975f.firebasestorage.app',
+  messagingSenderId: '550793012506',
+  appId: '1:550793012506:web:3dbdbb007ab5fef19ff8a3',
+  measurementId: 'G-4MJXMDJFPQ'
+});
+const RTDB_ROOT = 'studyCommandCenter';
+// A copy of the complete supplied routine + syllabus blueprint is stored in Realtime Database.
+// Bump TEMPLATE_VERSION only when the bundled planner template itself changes.
+const TEMPLATE_VERSION = 4;
+const WEEKLY_ROUTINE_TEMPLATE = {
+  common: {
+    morningExercise: {endWindow:'05:40–06:00', exactStartProvided:false, schoolDayStudy:false},
+    school: {start:'07:30', end:'15:30', usuallyFree:'16:00'},
+    dinner: {start:'20:00', end:'20:30', usualDays:['Monday','Tuesday','Thursday','Saturday','Sunday']},
+    sleepTarget:'21:00 (Wednesday/Friday immediately after tabla return)',
+    holidayStartWindow:'10:00–11:00',
+    holidayCoreStudy:'11:00–13:15',
+    holidayTablaSelfPractice:'13:15–13:45',
+    holidayExtraPractice:'14:30–15:30',
+    tablaSelfPracticeTarget:'30–60 minutes',
+    breakRule:'Short breaks: water, walk/stretch, fresh air; avoid phone scrolling.',
+    snackRule:'After school / during longer gaps: water and a light snack if hungry.'
+  },
+  days: {
+    monday:{school:true, studyBlocks:['16:15–16:55 Accountancy','17:05–17:45 Economics','18:45–19:25 Business Studies'], breaks:['16:55–17:05','17:45–18:00','18:30–18:45'], tablaSelfPractice:'18:00–18:30', recap:'19:25–19:40', dinner:'20:00–20:30', sleep:'21:00'},
+    tuesday:{school:true, tablaSelfPractice:'16:00–16:30', tablaClass:'16:30–19:00', studyBlocks:['19:10–19:35 Accountancy','19:40–20:00 Economics','20:30–20:55 Business Studies'], dinner:'20:00–20:30', sleep:'21:00'},
+    wednesday:{school:true, studyBlocks:['16:10–16:50 Accountancy','17:00–17:40 Economics','17:50–18:20 Business Studies'], tablaClass:'18:30–21:00', classPrep:'18:20–18:30', sleep:'after returning'},
+    thursday:{school:true, transition:'16:00–16:30', tablaClass:'16:30–19:00', studyBlocks:['19:10–19:35 Accountancy','19:40–20:00 Economics','20:30–20:55 Business Studies'], dinner:'20:00–20:30', sleep:'21:00'},
+    friday:{school:true, studyBlocks:['16:15–16:55 Accountancy','17:05–17:45 Economics','17:55–18:20 Business Studies'], tablaClass:'18:30–21:00', classPrep:'18:20–18:30', sleep:'after returning'},
+    saturday:{school:'variable; user selects School day or Holiday',schoolStudyBlocks:['16:15–16:55 Accountancy','17:05–17:45 Economics','19:00–19:40 Business Studies'],schoolTablaSelfPractice:'18:15–18:45',holidayStartWindow:'10:00–11:00',holidayStudyBlocks:['11:00–11:40 Accountancy','11:50–12:30 Economics','12:40–13:10 Business Studies'],holidayTablaSelfPractice:'13:15–13:45',holidayExtraPractice:'14:30–15:30',dinner:'20:00–20:30',sleep:'21:00'},
+    sunday:{school:false,holiday:true,holidayStartWindow:'10:00–11:00',studyBlocks:['11:00–11:40 Accountancy','11:50–12:30 Economics','12:40–13:10 Business Studies'],tablaSelfPractice:'13:15–13:45',lunchAndRest:'13:45–14:30',extraPractice:'14:30–15:30',flexibleTime:'15:45–19:45',dinner:'20:00–20:30',sleep:'21:00'}
+  },
+  studyBlockMethod: {
+    standard40Min:'5 min recall · 25 min today’s roadmap topic · 10 min independent output/practice.',
+    short25Min:'5 min recall · 15 min focus on the assigned subtopic · 5 min write/solve one output.',
+    short20Min:'3 min recall · 12 min topic focus · 5 min write 3 key points or solve one quick question.',
+    holidayExtra60Min:'10 min choose weakest topic · 40 min independent practice · 10 min check and correct.',
+    closingRecall:'Only recall what was actually covered in today’s study blocks. School learning is not assumed.'
+  },
+  schedulingNotes:[
+    'No morning study on school days; exercise ends around 05:40–06:00 and exact start was not supplied.',
+    'Saturday is variable and must be explicitly marked School day or Holiday.',
+    'Sunday is a compulsory holiday.',
+    'Tabla classes remain fixed on Tuesday 16:30–19:00, Wednesday 18:30–21:00, Thursday 16:30–19:00 and Friday 18:30–21:00.',
+    'Short school/class days retain shorter topic touchpoints; longer holiday practice is used for deeper questions, not to silently advance the roadmap.',
+    'Holiday and Sunday study blocks are 11:00–13:15; tabla practice is 13:15–13:45; lunch/rest follows; extra practice is 14:30–15:30.',
+    'Father’s work remains flexible; use Busy Block or the open-ended timer if it interrupts the displayed plan.'
+  ]
+};
+function buildPlannerTemplate(){
+  return {
+    templateVersion:TEMPLATE_VERSION,
+    appName:'Study Command Center',
+    firebaseProjectId:FIREBASE_CONFIG.projectId,
+    defaultStartDate:DEFAULT_START_DATE,
+    subjects:SUBJECTS,
+    roadmaps:ROADMAPS,
+    weeklyRoutine:WEEKLY_ROUTINE_TEMPLATE,
+    savedAtClient:Date.now()
+  };
+}
+const DEFAULT_STATE = {
+  startDate: DEFAULT_START_DATE,
+  tasks: {},
+  dayModes: {},
+  busyBlocks: {},
+  rescheduled: {},
+  backlog: {},
+  shiftEvents: [],
+  alerts: [],
+  activity: [],
+  busyTimer: null,
+  xp: 0,
+  createdAt: Date.now()
+};
+let state = structuredCloneSafe(DEFAULT_STATE);
+let db = null, cloudReady = false, saveTimer = null, activeView = 'home', activeSubject = 'acc';
+let calendarCursor = new Date(); calendarCursor.setDate(1);
+let selectedCalendarDate = localDateKey(new Date());
+
+function structuredCloneSafe(v){ return JSON.parse(JSON.stringify(v)); }
+function localDateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function parseDate(s){const [y,m,d]=String(s).split('-').map(Number);return new Date(y,m-1,d,12,0,0,0);}
+function addDays(s,n){const d=parseDate(s);d.setDate(d.getDate()+n);return localDateKey(d);}
+function dayDiff(a,b){return Math.round((parseDate(b)-parseDate(a))/DAY_MS);}
+function today(){return localDateKey(new Date());}
+function fmtDate(s,opts={weekday:'short',day:'numeric',month:'short',year:'numeric'}){return parseDate(s).toLocaleDateString('en-IN',opts);}
+function fmtTime(t){if(!t)return 'Flexible';const [h,m]=t.split(':').map(Number);return new Date(2000,0,1,h,m).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',hour12:true}).replace(' ','');}
+function minOf(t){if(!t)return null;const [h,m]=t.split(':').map(Number);return h*60+m;}
+function timeFromMin(v){return `${String(Math.floor(v/60)).padStart(2,'0')}:${String(v%60).padStart(2,'0')}`;}
+function dateTimeMs(date,time){const [y,m,d]=date.split('-').map(Number),[h,mi]=time.split(':').map(Number);return new Date(y,m-1,d,h,mi,0,0).getTime();}
+function escapeHTML(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function toast(msg){const el=$('toast');el.textContent=msg;el.classList.remove('hidden');clearTimeout(toast._timer);toast._timer=setTimeout(()=>el.classList.add('hidden'),2700);}
+function showModal(title,body,actions=[]){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;$('modalActions').innerHTML='';actions.forEach(a=>{const b=document.createElement('button');b.className=`button ${a.primary?'primary':''} ${a.danger?'danger':''}`;b.textContent=a.label;b.onclick=async()=>{try{await a.onClick?.();}catch(e){console.error(e);toast(e.message||'Action failed');}};$('modalActions').appendChild(b);});$('modalOverlay').classList.remove('hidden');}
+function closeModal(){$('modalOverlay').classList.add('hidden');}
+function showView(view){activeView=view;document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===`view-${view}`));if(view==='calendar')renderCalendar();if(view==='roadmap')renderRoadmap();if(view==='backlog')renderBacklog();if(view==='history')renderHistory();if(view==='schedule')renderSchedule();window.scrollTo({top:0,behavior:'smooth'});}
+function alertUser(title,message,meta={}){const item={id:`a_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,title,message,createdAt:Date.now(),read:false,...meta};state.alerts.unshift(item);state.alerts=state.alerts.slice(0,150);}
+function logActivity(type,detail,date=today()){state.activity.unshift({id:`h_${Date.now()}_${Math.random().toString(36).slice(2,6)}`,type,detail,date,at:Date.now()});state.activity=state.activity.slice(0,500);}
+function mergeState(saved){const merged=structuredCloneSafe(DEFAULT_STATE);if(!saved||typeof saved!=='object')return merged;for(const [k,v] of Object.entries(saved)){if(v&&typeof v==='object'&&!Array.isArray(v)&&merged[k]&&typeof merged[k]==='object'&&!Array.isArray(merged[k]))merged[k]={...merged[k],...v};else merged[k]=v;}return merged;}
+function cloudStatus(label,mode='neutral'){
+  $('cloudText').textContent=label;
+  $('cloudDot').className='dot'+(mode==='ok'?' ok':mode==='bad'?' bad':'');
+  $('firebaseStatusTag').textContent=mode==='ok'?'CONNECTED':mode==='bad'?'ERROR':'CONNECTING';
+  $('firebaseDetail').textContent=label;
+}
+function showFirebaseError(error,phase='Connection'){
+  const code=String(error?.code||'unknown');
+  const raw=String(error?.message||error||'Unknown error');
+  let hint='Check internet connection and try again.';
+  if(/permission_denied|permission-denied|PERMISSION_DENIED/i.test(code+' '+raw)){
+    hint='Realtime Database Rules ne request block ki. Database Rules check karo; public rules currently allow direct access, but secure rules require authentication.';
+  }else if(/network|unavailable|disconnect|timed.?out/i.test(code+' '+raw)){
+    hint='Network/CDN block ya database connection issue. Live Server/HTTPS par open karke retry karo.';
+  }else if(/invalid_url|databaseURL|no_database/i.test(code+' '+raw)){
+    hint='Realtime Database URL ya database instance check karo. Expected URL: '+FIREBASE_CONFIG.databaseURL;
+  }else if(/sdk\/not-loaded/i.test(code)){
+    hint='index.html mein Firebase App aur Realtime Database compat SDK scripts ka order check karo.';
+  }
+  const message=`Firebase ${phase} failed (${code}): ${raw}\n\n${hint}`;
+  cloudReady=false;
+  cloudStatus(`Not connected · ${code}`,'bad');
+  $('firebaseNotice').textContent=message;
+  $('firebaseNotice').className='notice red';
+  console.error(`Realtime Database ${phase} failed`,{projectId:FIREBASE_CONFIG.projectId,databaseURL:FIREBASE_CONFIG.databaseURL,code,message:raw},error);
+  toast(`Firebase ${phase.toLowerCase()} failed: ${code}`);
+}
+async function ensureTemplateStored(){
+  const templateRef=db.ref(`${RTDB_ROOT}/template`);
+  const current=await templateRef.once('value');
+  const existing=current.val();
+  if(!existing||existing.templateVersion!==TEMPLATE_VERSION){
+    const template=buildPlannerTemplate();
+    await templateRef.set({...template,updatedAt:firebase.database.ServerValue.TIMESTAMP});
+  }
+  const verified=await templateRef.once('value');
+  const data=verified.val()||{};
+  if(!verified.exists()||data.templateVersion!==TEMPLATE_VERSION||!data.roadmaps||!data.weeklyRoutine){
+    throw Object.assign(new Error('Realtime Database template read-back did not contain the full roadmap and weekly routine.'),{code:'rtdb/template-verification-failed'});
+  }
+  ROADMAPS=data.roadmaps;
+  return {ref:templateRef,version:data.templateVersion};
+}
+function waitForDatabaseConnection(timeoutMs=12000){
+  return new Promise((resolve,reject)=>{
+    const connectedRef=db.ref('.info/connected');
+    let settled=false;
+    const finish=(ok,value)=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timer);
+      connectedRef.off('value',listener);
+      ok?resolve(value):reject(value);
+    };
+    const listener=snapshot=>{if(snapshot.val()===true)finish(true,true);};
+    const timer=setTimeout(()=>finish(false,Object.assign(new Error('Realtime Database server connection timed out.'),{code:'rtdb/connection-timeout'})),timeoutMs);
+    connectedRef.on('value',listener,error=>finish(false,error));
+  });
+}
+async function connectFirebase(){
+  const retryButton=$('retryFirebaseBtn');
+  if(retryButton){retryButton.disabled=true;retryButton.textContent='Connecting…';}
+  cloudReady=false;
+  window.__plannerRef=null;
+  window.__plannerTemplateRef=null;
+  let phase='Firebase SDK loading';
+  try{
+    if(typeof firebase==='undefined'||!firebase.initializeApp||!firebase.database){
+      throw Object.assign(new Error('Firebase App or Realtime Database SDK did not load. Check the Firebase scripts in index.html and internet access.'),{code:'sdk/not-loaded'});
+    }
+    phase='Firebase app initialization';
+    let app;
+    if(firebase.apps.length){
+      app=firebase.app();
+      if(app.options.projectId!==FIREBASE_CONFIG.projectId){
+        throw Object.assign(new Error(`Another Firebase project (${app.options.projectId}) is already initialized. Reload the page after replacing both files.`),{code:'app/project-mismatch'});
+      }
+    }else{
+      app=firebase.initializeApp(FIREBASE_CONFIG);
+    }
+    phase='Realtime Database initialization';
+    db=firebase.database();
+    db.goOnline();
+    cloudStatus('Connecting to Realtime Database…');
+    phase='Realtime Database server connection';
+    await waitForDatabaseConnection();
+
+    phase='Full template save + read-back';
+    cloudStatus('Saving complete 150-day template…');
+    const templateInfo=await ensureTemplateStored();
+    window.__plannerTemplateRef=templateInfo.ref;
+
+    phase='Planner progress read';
+    const ref=db.ref(`${RTDB_ROOT}/progress`);
+    window.__plannerRef=ref;
+    const snap=await ref.once('value');
+    if(snap.exists()){
+      const data=snap.val()||{};
+      state=mergeState(data.state||{});
+    }else{
+      await ref.set({
+        state,
+        schemaVersion:3,
+        appName:'Study Command Center',
+        firebaseProjectId:FIREBASE_CONFIG.projectId,
+        createdAt:firebase.database.ServerValue.TIMESTAMP,
+        updatedAt:firebase.database.ServerValue.TIMESTAMP
+      });
+    }
+
+    phase='Planner progress write + read-back verification';
+    const verifiedAt=Date.now();
+    await ref.update({
+      connectionCheck:{projectId:FIREBASE_CONFIG.projectId,verifiedAt},
+      updatedAt:firebase.database.ServerValue.TIMESTAMP
+    });
+    const verifySnap=await ref.once('value');
+    const check=verifySnap.val()?.connectionCheck;
+    if(!verifySnap.exists()||check?.projectId!==FIREBASE_CONFIG.projectId||check?.verifiedAt!==verifiedAt){
+      throw Object.assign(new Error('Realtime Database write completed but read-back verification did not match.'),{code:'rtdb/verification-failed'});
+    }
+
+    cloudReady=true;
+    cloudStatus('Connected · Realtime Database verified','ok');
+    $('firebaseNotice').textContent=`Connected to ${FIREBASE_CONFIG.projectId}. Full template v${templateInfo.version} and planner progress are saved in Realtime Database.`;
+    $('firebaseNotice').className='notice green';
+    renderAll();
+
+    if(window.__plannerUnsubscribe)window.__plannerRef.off('value',window.__plannerUnsubscribe);
+    const listener=snapshot=>{
+      if(!snapshot.exists()||!cloudReady)return;
+      const remote=snapshot.val()?.state;
+      if(remote&&Date.now()-(window.__lastLocalWrite||0)>1800){state=mergeState(remote);renderAll();}
+    };
+    ref.on('value',listener,error=>showFirebaseError(error,'live sync'));
+    window.__plannerUnsubscribe=listener;
+  }catch(error){
+    showFirebaseError(error,phase);
+    renderAll();
+  }finally{
+    if(retryButton){retryButton.disabled=false;retryButton.textContent='Retry Firebase connection';}
+  }
+}
+async function persistNow(){
+  if(!cloudReady||!window.__plannerRef){cloudStatus('Not saved · Realtime Database offline','bad');return false;}
+  try{
+    window.__lastLocalWrite=Date.now();
+    cloudStatus('Saving to Realtime Database…');
+    await window.__plannerRef.set({
+      state,
+      schemaVersion:3,
+      appName:'Study Command Center',
+      firebaseProjectId:FIREBASE_CONFIG.projectId,
+      updatedAt:firebase.database.ServerValue.TIMESTAMP
+    });
+    cloudStatus('Synced to Realtime Database','ok');
+    $('firebaseNotice').textContent=`Connected to ${FIREBASE_CONFIG.projectId} · Latest planner update saved successfully.`;
+    $('firebaseNotice').className='notice green';
+    return true;
+  }catch(error){
+    showFirebaseError(error,'save');
+    return false;
+  }
+}
+function queueSave(){if(!cloudReady){cloudStatus('Not saved · Realtime Database offline','bad');return;}clearTimeout(saveTimer);cloudStatus('Saving…');saveTimer=setTimeout(()=>persistNow(),350);}
+function requireCloud(){if(!cloudReady){toast('Realtime Database connected nahi hai; action abhi save nahi hoga. Settings mein Retry Firebase connection dabao.');return false;}return true;}
+
+function getMode(date){const wd=parseDate(date).getDay();if(wd===0)return 'holiday';if(state.dayModes[date]?.mode)return state.dayModes[date].mode;if(wd===6)return 'unset';return 'school';}
+function modeLabel(mode){return mode==='school'?'School day':mode==='holiday'?'Holiday':mode==='missed'?'School missed':'Choose Saturday mode';}
+function getPlanDay(subject,date){const raw=dayDiff(state.startDate,date)+1;const shifts=(state.shiftEvents||[]).filter(x=>x.subject===subject&&x.effectiveDate<=date).length;return raw-shifts;}
+function getStudyProfile(date){
+  const wd=parseDate(date).getDay(),mode=getMode(date),holiday=mode==='holiday'||mode==='missed';
+  if(mode==='unset')return null;
+  if(holiday){
+    return {
+      label:'Holiday study plan', focusMinutes:170,
+      sessions:[
+        {subject:'acc',start:'11:00',end:'11:40'},
+        {subject:'eco',start:'11:50',end:'12:30'},
+        {subject:'bst',start:'12:40',end:'13:10'}
+      ],
+      breaks:[
+        {start:'11:40',end:'11:50',title:'10-minute water + movement break',detail:'Paani piyo, 2–3 minute walk/stretch karo. Phone scrolling nahi.'},
+        {start:'12:30',end:'12:40',title:'10-minute reset break',detail:'Washroom, water, eyes rest. 12:40 PM par next block start karo.'}
+      ],
+      wrap:{start:'13:10',end:'13:15',title:'5-minute study recap',detail:'School ka recap nahi. Sirf aaj ke teen study blocks se ek-ek key point ya doubt likho.'},
+      extra:{start:'14:30',end:'15:30'},
+      note:'10–11 AM system setup; 11–1:15 three timed subject blocks; 1:15 tabla; lunch/rest; 2:30–3:30 extra practice.'
+    };
+  }
+  const profiles={
+    1:{label:'Monday school-day plan',focusMinutes:120,sessions:[{subject:'acc',start:'16:15',end:'16:55'},{subject:'eco',start:'17:05',end:'17:45'},{subject:'bst',start:'18:45',end:'19:25'}],breaks:[{start:'16:55',end:'17:05',title:'10-minute water break',detail:'Paani, stretch, aankhon ko rest; phone side mein.'},{start:'17:45',end:'18:00',title:'15-minute reset before tabla',detail:'Water, washroom, tabla setup. Self-practice 6 PM par start hogi.'},{start:'18:30',end:'18:45',title:'15-minute post-tabla recovery',detail:'Hands relax, water, freshen up; phir last study block.'}],wrap:{start:'19:25',end:'19:40',title:'15-minute study recap + doubt list',detail:'Aaj ke ACC/ECO/BST blocks se jo padha wahi recall karo. Jo nahi hua use completed mat mark karo.'},note:'School ke baad 3 timed study blocks, 30-minute tabla self-practice, recap and dinner.'},
+    2:{label:'Tuesday tabla-class day',focusMinutes:70,sessions:[{subject:'acc',start:'19:10',end:'19:35'},{subject:'eco',start:'19:40',end:'20:00'},{subject:'bst',start:'20:30',end:'20:55'}],breaks:[{start:'19:35',end:'19:40',title:'5-minute reset',detail:'Water + short stretch. Next block 7:40 PM.'}],wrap:{start:'20:55',end:'21:00',title:'5-minute close + wind down',detail:'Aaj jo padha sirf uska quick recall; bag/books close karke sleep routine.'},note:'4 PM tabla self-practice, 4:30–7 PM class; short study touchpoints around dinner; 9 PM sleep.'},
+    3:{label:'Wednesday tabla-class day',focusMinutes:110,sessions:[{subject:'acc',start:'16:15',end:'16:55'},{subject:'eco',start:'17:00',end:'17:40'},{subject:'bst',start:'17:50',end:'18:20'}],breaks:[{start:'16:55',end:'17:00',title:'5-minute water reset',detail:'Paani aur quick stretch. Phone scrolling nahi.'},{start:'17:40',end:'17:50',title:'10-minute reset',detail:'Water and get ready for the final short study block.'}],wrap:{start:'18:20',end:'18:25',title:'5-minute study recap',detail:'Aaj ke completed study blocks ka one-line recall; school recap assume nahi kiya gaya.'},note:'4:15–6:25 focused study in three blocks; 6:30–9 PM tabla class; class ke baad sleep.'},
+    4:{label:'Thursday tabla-class day',focusMinutes:70,sessions:[{subject:'acc',start:'19:10',end:'19:35'},{subject:'eco',start:'19:40',end:'20:00'},{subject:'bst',start:'20:30',end:'20:55'}],breaks:[{start:'19:35',end:'19:40',title:'5-minute reset',detail:'Water + short stretch. Next block 7:40 PM.'}],wrap:{start:'20:55',end:'21:00',title:'5-minute close + wind down',detail:'Sirf aaj ke actual study blocks ka quick recall; phir day close.'},note:'4:30–7 PM tabla class; 7:10 PM se three short study touchpoints with dinner break; sleep 9 PM.'},
+    5:{label:'Friday tabla-class day',focusMinutes:110,sessions:[{subject:'acc',start:'16:15',end:'16:55'},{subject:'eco',start:'17:05',end:'17:45'},{subject:'bst',start:'17:55',end:'18:20'}],breaks:[{start:'16:55',end:'17:05',title:'10-minute water break',detail:'Paani, walk/stretch; no phone scrolling.'},{start:'17:45',end:'17:55',title:'10-minute reset',detail:'Eyes rest, water, class ke liye prepare.'}],wrap:{start:'18:20',end:'18:25',title:'5-minute study recap',detail:'Aaj ke padhaye gaye points ka quick recall; phir tabla class ke liye ready.'},note:'4:15–6:25 three study blocks; 6:30–9 PM tabla class; class ke baad sleep.'},
+    6:{label:'Saturday school-day plan',focusMinutes:120,sessions:[{subject:'acc',start:'16:15',end:'16:55'},{subject:'eco',start:'17:05',end:'17:45'},{subject:'bst',start:'19:00',end:'19:40'}],breaks:[{start:'16:55',end:'17:05',title:'10-minute water break',detail:'Paani, walk/stretch. No mobile scrolling.'},{start:'17:45',end:'18:15',title:'30-minute reset + tabla setup',detail:'Rest, water, tabla setup. Self-practice starts at 6:15 PM.'},{start:'18:45',end:'19:00',title:'15-minute post-tabla recovery',detail:'Hands relax, water, freshen up; then final study block.'}],wrap:{start:'19:40',end:'19:55',title:'15-minute study recap + doubt list',detail:'Teen study blocks mein jo actual mein padha, uska quick recall; school ka recap nahi.'},note:'Saturday school mode: school ke baad three study blocks, 30-minute tabla self-practice, then dinner.'}
+  };
+  const p=profiles[wd];
+  if(!p)return null;
+  // Class days use shorter blocks because fixed tabla commitments are not moved.
+  if(wd===6)p.extra=null;
+  return p;
+}
+function getStudyWindow(date){
+  const p=getStudyProfile(date);
+  if(!p)return null;
+  return {start:p.sessions[0].start,end:p.sessions[p.sessions.length-1].end,minutes:p.focusMinutes,label:p.label};
+}
+function buildStudyGuide(subject,planDay,duration){
+  const title=SUBJECTS[subject].name;
+  if(duration>=35){
+    const output=subject==='acc'?'1–2 journal entries ya aaj ke concept ka numerical independently solve karo.':subject==='eco'?'Ek diagram, formula-based numerical ya short answer solve karo.':'NCERT keywords ke saath ek short answer ya case-study identification karo.';
+    return `Is ${duration}-minute block ko aise use karo: 5 min previous completed topic ka closed-book recall; 25 min ${title} Day ${planDay} ka aaj ka topic; last ${duration-30} min: ${output}`;
+  }
+  if(duration>=25){
+    const output=subject==='acc'?'ek journal entry / numerical step independently likho.':subject==='eco'?'ek key formula, diagram ya short numerical attempt karo.':'3–4 NCERT keywords likho aur ek case point identify karo.';
+    return `Short-day touchpoint (${duration} min): 5 min recall; 15 min aaj ke assigned subtopic par focus; last 5 min: ${output} Detailed practice ko next longer block / weekend practice lab mein continue karo.`;
+  }
+  return `Light touchpoint (${duration} min): 3 min key-point recall; 12 min aaj ke assigned subtopic ko samjho; last 5 min mein 3 key points likho. Isse complete chapter samajhkar mark mat karna; detailed practice longer study block mein continue hogi.`;
+}
+function scheduledStudyTasks(date){
+  const profile=getStudyProfile(date);
+  if(!profile)return [];
+  const tasks=[];
+  profile.sessions.forEach(session=>{
+    const sub=session.subject,planDay=getPlanDay(sub,date),item=ROADMAPS[sub][String(planDay)];
+    if(!item)return;
+    const id=`${date}_${sub}_D${planDay}`;
+    const duration=minOf(session.end)-minOf(session.start);
+    tasks.push({id,date,start:session.start,end:session.end,title:`${SUBJECTS[sub].short} · Day ${planDay} — ${item.title}`,detail:`${item.detail}\n\n${buildStudyGuide(sub,planDay,duration)}`,subject:sub,planDay,kind:'study',status:state.tasks[id]?.status||'pending',duration,source:'roadmap'});
+  });
+  (profile.breaks||[]).forEach((b,i)=>tasks.push({id:`${date}_study_break_${i}`,date,start:b.start,end:b.end,title:b.title,detail:b.detail,kind:'break',status:'fixed'}));
+  if(profile.wrap)tasks.push({id:`${date}_study_wrap`,date,start:profile.wrap.start,end:profile.wrap.end,title:profile.wrap.title,detail:profile.wrap.detail,kind:'break',status:'fixed'});
+  if(profile.extra){
+    const id=`${date}_extra_practice_lab`;
+    tasks.push({id,date,start:profile.extra.start,end:profile.extra.end,title:'Extra practice lab · weakest topic',detail:'60-minute extension: 10 min choose today’s weakest topic from Accountancy / Economics / BST; 40 min solve independently (numericals, diagrams, case study or board question); 10 min check and correct mistakes. Ye next roadmap day nahi hai—sirf deeper practice hai.',kind:'practice',duration:60,status:state.tasks[id]?.status||'pending',source:'extra-practice'});
+  }
+  return tasks;
+}
+function routineTasks(date){
+  const wd=parseDate(date).getDay(),mode=getMode(date),holiday=mode==='holiday'||mode==='missed';
+  const out=[];
+  const add=(id,start,end,title,kind,detail='')=>out.push({id:`${date}_${id}`,date,start,end,title,kind,detail,status:state.tasks[`${date}_${id}`]?.status||'fixed'});
+  // Exercise timing was not supplied; retain it as an untimed morning anchor.
+  out.push({id:`${date}_exercise`,date,start:null,end:null,title:'Morning exercise / getting ready',kind:'anchor',detail:'Exercise ends around 5:40–6:00 AM. Exact start time was not specified; school mornings are not used for study.',status:'fixed'});
+
+  if(holiday){
+    add('system-start','10:00','11:00','Start day + system setup','anchor','10–11 AM: freshen up, breakfast / light snack, desk set-up, water bottle ready, open today’s roadmap. Study begins at 11 AM.');
+    if(wd===0||wd===6){
+      add('tabla-practice','13:15','13:45','Tabla self-practice · 30 min','tablaPractice','Fixed placement in the holiday routine. Extend toward 60 minutes only if the day allows.');
+    }
+    add('lunch-rest','13:45','14:30','Lunch + rest','anchor','Lunch, water and a proper rest. No study target during this break.');
+    add('practice-lab-break','15:30','15:45','15-minute refresh break','break','Water, light snack if hungry, walk/stretch.');
+    const flexEnds={0:'19:45',1:'18:00',2:'16:00',3:'18:25',4:'16:00',5:'18:25',6:'19:45'};
+    const flexEnd=flexEnds[wd]||'19:45';
+    if(minOf(flexEnd)>minOf('15:45'))add('personal-flex','15:45',flexEnd,'Personal / family work / free time','flex','Open buffer until the next fixed tabla commitment. Father’s work or other plans can fit here; add a Busy Block if a specific time becomes occupied.');
+  }else if(wd!==0){
+    add('school','07:30','15:30','School','school','School commitment. No study block is assumed during school. Usual return around 3:30 PM.');
+    add('return-reset','15:30','16:00','Travel + reset after school','anchor','Reach home, change, wash up and reset before planned work.');
+    if([1,3,5,6].includes(wd))add('after-school-snack','16:00','16:15','Water + light snack / settle down','anchor','Water and a light snack if hungry. Keep this 15-minute transition screen-light before the first focus block.');
+  }
+
+  // Fixed tabla commitments stay in place even when School / Missed day mode is selected.
+  if(wd===1){
+    add('tabla-practice','18:00','18:30','Tabla self-practice · 30 min','tablaPractice','Compulsory weekly self-practice target; extend toward 60 minutes when suitable.');
+  }
+  if(wd===2){
+    add('tabla-practice','16:00','16:30','Tabla self-practice · 30 min','tablaPractice','Preferred Tuesday self-practice before class.');
+    add('tabla-class','16:30','19:00','Tabla class','tablaClass','Fixed weekly class commitment.');
+    add('post-class-reset','19:00','19:10','Return + refresh','anchor','Water, wash up and settle for the short evening study blocks.');
+  }
+  if(wd===3){
+    add('pre-tabla','18:25','18:30','Get ready / leave for tabla','anchor','Keep this short transition clear before the fixed 6:30 PM class.');
+    add('tabla-class','18:30','21:00','Tabla class','tablaClass','Fixed weekly class. Return around 9 PM; sleep after returning.');
+  }
+  if(wd===4){
+    add('pre-tabla','16:00','16:30','Transition / get ready for tabla','anchor','Short transition before leaving for the 4:30 PM class.');
+    add('tabla-class','16:30','19:00','Tabla class','tablaClass','Fixed weekly class commitment.');
+    add('post-class-reset','19:00','19:10','Return + refresh','anchor','Water, wash up and settle for the short evening study blocks.');
+  }
+  if(wd===5){
+    add('pre-tabla','18:25','18:30','Get ready / leave for tabla','anchor','Keep this short transition clear before the fixed 6:30 PM class.');
+    add('tabla-class','18:30','21:00','Tabla class','tablaClass','Fixed weekly class. Return around 9 PM; sleep after returning.');
+  }
+  if(wd===6&&!holiday){
+    add('tabla-practice','18:15','18:45','Tabla self-practice · 30 min','tablaPractice','Compulsory Saturday self-practice target; extend toward 60 minutes when suitable.');
+  }
+
+  if([0,1,2,4,6].includes(wd)){
+    add('dinner','20:00','20:30','Dinner','anchor','Usual dinner window. Eat without rushing; no study scheduled here.');
+    if(![2,4].includes(wd))add('wind-down','20:30','21:00','Wind down + prepare for sleep','anchor','Close books/screens, set tomorrow’s first task, relax and get ready for 9 PM sleep.');
+    add('sleep','21:00','21:15','Sleep','anchor','Usual 9 PM sleep target.');
+  }else if([3,5].includes(wd)){
+    add('sleep-after-class','21:00','21:15','Return from tabla + sleep','anchor','Tabla class ends around 9 PM; return home and sleep. No study after class.');
+  }
+  return out;
+}
+function allTasksForDate(date){
+  const tasks=[...routineTasks(date),...scheduledStudyTasks(date)];
+  Object.values(state.busyBlocks).filter(b=>b.date===date).forEach(b=>tasks.push({id:b.id,date,start:b.start,end:b.end,title:b.name,kind:'busy',detail:b.reason||'Busy block',status:'fixed'}));
+  Object.values(state.rescheduled).filter(x=>x.date===date&&x.status==='pending').forEach(r=>tasks.push({...r,kind:'rescheduled',title:`Catch-up · ${r.title}`,detail:r.detail||'Rescheduled backlog topic',status:'pending'}));
+  return tasks.sort((a,b)=>(a.start||'00:00').localeCompare(b.start||'00:00'));
+}
+function isOverdue(task,now=new Date()){if(!task.start||!task.end||task.status!=='pending'||!['study','rescheduled'].includes(task.kind))return false;return dateTimeMs(task.date,task.end)<now.getTime();}
+function statusLabel(task){if(task.status==='done')return '<span class="tag good">Done</span>';if(task.status==='skipped')return '<span class="tag late">Skipped</span>';if(isOverdue(task))return '<span class="tag late">Needs review</span>';if(task.kind==='study')return '<span class="tag">Study</span>';if(task.kind==='practice')return '<span class="tag">Study extension</span>';if(task.kind==='break')return '<span class="tag">Break</span>';if(task.kind==='flex')return '<span class="tag">Flexible</span>';if(task.kind==='tablaClass')return '<span class="tag warn">Tabla class</span>';if(task.kind==='tablaPractice')return '<span class="tag warn">Tabla practice</span>';if(task.kind==='busy')return '<span class="tag warn">Busy</span>';if(task.kind==='rescheduled')return '<span class="tag warn">Catch-up</span>';return '<span class="tag">Routine</span>'; }
+function taskHTML(t){
+  const over=isOverdue(t),cls=[t.kind==='study'||t.kind==='rescheduled'?'task':'task',t.status==='done'?'done':'',over?'overdue':''].join(' ');
+  const current=currentlyActiveTask(t);const time=t.start?`${fmtTime(t.start)}<small>${fmtTime(t.end)}</small>`:'<span class="muted">Morning</span>';
+  const canMark=!['anchor','break','busy','flex'].includes(t.kind)&&t.status!=='done'&&t.status!=='skipped';
+  const buttons=canMark?`<button class="mini-button" data-task-action="done" data-task-id="${escapeHTML(t.id)}">Done</button><button class="mini-button" data-task-action="skip" data-task-id="${escapeHTML(t.id)}">Skip</button>`:'';
+  return `<div class="${cls}${current?' current':''}"><div class="task-time">${time}</div><div><div class="task-title">${escapeHTML(t.title)}</div><div class="task-detail">${escapeHTML(t.detail||t.kind||'')}</div><div style="margin-top:5px">${statusLabel(t)}</div></div><div class="task-actions">${buttons}</div></div>`;
+}
+function currentlyActiveTask(t){if(!t.start||!t.end||t.date!==today())return false;const m=new Date().getHours()*60+new Date().getMinutes();return minOf(t.start)<=m&&minOf(t.end)>m;}
+function findTaskById(id,dateHint=null){if(state.rescheduled[id])return state.rescheduled[id];if(state.tasks[id])return state.tasks[id];if(dateHint){const t=allTasksForDate(dateHint).find(x=>x.id===id);if(t)return t;}for(let i=0;i<60;i++){const d=addDays(today(),-i);const t=allTasksForDate(d).find(x=>x.id===id);if(t)return t;}return null;}
+function countOpenBacklog(){return Object.values(state.backlog).filter(b=>b.state==='open').length;}
+function updateXP(){const xp=Number(state.xp||0),level=Math.floor(xp/100)+1,progress=xp%100;$('xpCount').textContent=xp;$('levelText').textContent=`Level ${level} · ${levelName(level)}`;$('levelBadge').textContent=`LEVEL ${level}`;$('xpProgress').style.width=`${progress}%`;$('xpToNext').textContent=`${progress} / 100 XP`;$('streakDetail').textContent=`${calculateStreak()} day streak · Keep the rhythm steady.`;$('streakChip').textContent=`${calculateStreak()} day streak`;}
+function levelName(level){return level>=10?'Consistent achiever':level>=5?'Strong routine':level>=3?'Building momentum':'Getting started';}
+function calculateStreak(){const doneDates=new Set(Object.values(state.tasks).filter(t=>t.status==='done'&&t.kind==='study').map(t=>t.date));let d=today(),n=0;if(!doneDates.has(d))d=addDays(d,-1);for(let i=0;i<60&&doneDates.has(d);i++,d=addDays(d,-1))n++;return n;}
+function checkOverdue(){const d=today(),now=new Date();allTasksForDate(d).filter(t=>isOverdue(t,now)).forEach(t=>{const exists=state.alerts.some(a=>a.metaTaskId===t.id&&!a.read);if(!exists)alertUser('Study task needs a decision',`${t.title} ka planned time nikal gaya. Done ya Skip mark karo.`,{date:d,metaTaskId:t.id});});}
+
+async function changeTaskStatus(task,status){if(!task||!requireCloud())return;const previous=state.tasks[task.id]?.status;
+  const saved={...task,status,updatedAt:Date.now()};state.tasks[task.id]=saved;
+  if(status==='done'){
+    if(previous!=='done'){state.xp=Number(state.xp||0)+10;logActivity('Done',task.title,task.date);}
+    if(state.backlog[task.id])state.backlog[task.id].state='completed';
+    if(task.kind==='rescheduled'&&state.rescheduled[task.id])state.rescheduled[task.id].status='done';
+    toast('Task complete · +10 XP');
+  }else if(status==='skipped'){
+    logActivity('Skipped',task.title,task.date);
+    if(task.kind==='study'||task.kind==='rescheduled'){
+      state.backlog[task.id]={...task,state:'open',skippedAt:Date.now(),decision:null};
+      alertUser('Study topic moved to backlog',`${task.title} · Decide whether to keep, reschedule, or shift the roadmap.`,{date:task.date,metaTaskId:task.id});
+    }
+  }
+  await persistNow();renderAll();
+  if(status==='skipped'&&(task.kind==='study'||task.kind==='rescheduled'))showSkipDecision(task);
+  else if(status==='skipped'&&task.kind==='tablaClass')showTablaMakeup(task);
+}
+function showSkipDecision(task){
+  showModal('How should this missed topic be handled?',`<p><strong>${escapeHTML(task.title)}</strong></p><p>Is topic ko silently delete nahi kiya gaya. Tum decide karo roadmap ka kya hoga.</p><div class="notice">Original topic detail backlog mein preserved rahega. Future dates tabhi change hongi jab tum shift option choose karoge.</div>`,[
+    {label:'Keep in backlog',onClick:async()=>{state.backlog[task.id].decision='keep';await persistNow();closeModal();renderAll();}},
+    {label:'Move to next free slot',primary:true,onClick:async()=>{rescheduleBacklog(task);await persistNow();closeModal();renderAll();}},
+    {label:'Shift later roadmap topics',onClick:async()=>{const effectiveDate=addDays(task.date,1);state.shiftEvents.push({subject:task.subject,effectiveDate,fromDay:task.planDay,createdAt:Date.now()});state.backlog[task.id].state='shifted';state.backlog[task.id].decision='shift';alertUser('Roadmap shifted',`${SUBJECTS[task.subject].name}: Day ${task.planDay} will repeat on ${fmtDate(effectiveDate)} and later topics move one day forward.`,{date:effectiveDate});logActivity('Roadmap shifted',`${task.title} · from ${fmtDate(effectiveDate)}`,task.date);await persistNow();closeModal();renderAll();}}
+  ]);
+}
+function getExtraCandidate(date){
+  // Search visible open windows; never put a catch-up session over study, breaks, meals or tabla.
+  const events=[...routineTasks(date),...scheduledStudyTasks(date),...Object.values(state.busyBlocks).filter(x=>x.date===date),...Object.values(state.rescheduled).filter(x=>x.date===date&&x.status==='pending')];
+  for(let start=15*60+45;start<=19*60;start+=15){
+    const end=start+30;
+    const overlap=events.some(e=>e.kind!=='flex'&&e.start&&e.end&&start<minOf(e.end)&&end>minOf(e.start));
+    if(!overlap)return {start:timeFromMin(start),end:timeFromMin(end)};
+  }
+  return null;
+}
+function slotIsFree(date,start,end){
+  const a=minOf(start),b=minOf(end);
+  const events=[...routineTasks(date),...scheduledStudyTasks(date),...Object.values(state.busyBlocks).filter(x=>x.date===date),...Object.values(state.rescheduled).filter(x=>x.date===date&&x.status==='pending')];
+  return !events.some(e=>e.kind!=='flex'&&e.start&&e.end&&a<minOf(e.end)&&b>minOf(e.start));
+}
+function rescheduleBacklog(task){const b=state.backlog[task.id];if(!b)return;for(let i=1;i<=14;i++){const d=addDays(task.date,i),slot=getExtraCandidate(d);if(slot&&slotIsFree(d,slot.start,slot.end)){
+      const id=`catchup_${Date.now()}_${Math.random().toString(36).slice(2,5)}`;state.rescheduled[id]={...task,id,date:d,start:slot.start,end:slot.end,status:'pending',kind:'rescheduled',sourceTaskId:task.id};b.state='scheduled';b.decision='next-free-slot';b.rescheduledId=id;alertUser('Catch-up session scheduled',`${task.title} · ${fmtDate(d)} · ${fmtTime(slot.start)}–${fmtTime(slot.end)}`,{date:d});logActivity('Rescheduled',`${task.title} → ${fmtDate(d)} ${fmtTime(slot.start)}`,d);return;}}
+  toast('Agla free slot nahi mila. Backlog mein topic safe hai.');}
+function showTablaMakeup(task){showModal('Tabla class miss hui',`<p>${escapeHTML(task.date)} ki tabla class skipped mark hui.</p><p>Self-practice karni hai? Slot choose karo:</p>`,[
+  {label:'30 minutes practice',primary:true,onClick:async()=>{addTablaMakeup(task.date,30,task);await persistNow();closeModal();renderAll();}},
+  {label:'1 hour practice',onClick:async()=>{addTablaMakeup(task.date,60,task);await persistNow();closeModal();renderAll();}},
+  {label:'No make-up today',onClick:async()=>{alertUser('Tabla make-up skipped','Self-practice nahi add ki gayi.',{date:task.date});await persistNow();closeModal();renderAll();}}
+]);}
+function addTablaMakeup(date,mins,sourceTask=null){let start=sourceTask?.start||getExtraCandidate(date)?.start||'14:00';let end=timeFromMin(minOf(start)+mins);const id=`${date}_tabla_makeup_${Date.now()}`;state.rescheduled[id]={id,date,start,end,title:`Tabla self-practice · ${mins} min`,detail:'Make-up practice placed inside the missed tabla-class window.',kind:'rescheduled',status:'pending',duration:mins,source:'tabla-makeup'};alertUser('Tabla self-practice added',`${mins} minute practice · ${fmtDate(date)} · ${fmtTime(start)}–${fmtTime(end)}`,{date});logActivity('Tabla practice added',`${mins} minutes`,date);}
+
+function modeButtonsHTML(){return '';}
+async function setDayMode(date,mode){if(!requireCloud())return;if(parseDate(date).getDay()===0&&mode!=='holiday'){toast('Sunday compulsory holiday hai.');return;}state.dayModes[date]={mode,updatedAt:Date.now()};logActivity('Day mode',`${fmtDate(date)} · ${modeLabel(mode)}`,date);alertUser('Day routine updated',`${fmtDate(date)} ko ${modeLabel(mode)} set kiya gaya. Tabla class apne usual day/time par rahegi.`,{date});await persistNow();renderAll();}
+function modeButtonMarkup(date){const mode=getMode(date);return `<div class="mode-row"><button class="button ${mode==='school'?'active':''}" data-mode="school" data-mode-date="${date}">School day</button><button class="button ${mode==='holiday'?'active':''}" data-mode="holiday" data-mode-date="${date}">Holiday</button><button class="button ${mode==='missed'?'active':''}" data-mode="missed" data-mode-date="${date}">Missed school</button></div>`;}
+
+function showBusyModal(date=today()){
+  showModal('Add a busy block',`<p>Busy time add karne se pehle affected study slots detect honge. Aage ka plan bina tumhari choice ke change nahi hoga.</p><div class="form-grid"><div class="field"><label>Reason / task name</label><input id="busyName" placeholder="e.g. Family work"></div><div class="field"><label>Date</label><input id="busyDate" type="date" value="${date}"></div><div class="field"><label>From</label><input id="busyStart" type="time" value="10:00"></div><div class="field"><label>Until</label><input id="busyEnd" type="time" value="13:00"></div></div><div class="field"><label>Extra note (optional)</label><input id="busyReason" placeholder="Any context"></div>`,[
+    {label:'Save busy block',primary:true,onClick:async()=>{const name=$('busyName').value.trim()||'Busy';const d=$('busyDate').value,s=$('busyStart').value,e=$('busyEnd').value;if(!d||!s||!e||minOf(e)<=minOf(s)){toast('Valid date aur end time select karo.');return;}const id=`busy_${Date.now()}`;state.busyBlocks[id]={id,date:d,start:s,end:e,name,reason:$('busyReason').value.trim(),createdAt:Date.now()};logActivity('Busy block added',`${name} · ${fmtTime(s)}–${fmtTime(e)}`,d);const affected=allTasksForDate(d).filter(t=>t.kind==='study'&&t.start&&minOf(t.start)<minOf(e)&&minOf(t.end)>minOf(s));await persistNow();closeModal();renderAll();if(affected.length)showBusyImpact(affected,`${name} overlaps ${affected.length} study task(s).`);else toast('Busy block saved. No study overlap detected.');}}
+  ]);
+}
+function showBusyImpact(affected,intro){
+  const subjects=[...new Set(affected.map(t=>t.subject).filter(Boolean))];
+  showModal('Busy block affects your plan',`<p>${escapeHTML(intro)}</p><div class="notice red">${affected.map(t=>`• ${escapeHTML(t.title)} · ${escapeHTML(fmtTime(t.start))}–${escapeHTML(fmtTime(t.end))}`).join('<br>')}</div><p>Original roadmap ko change karna hai ya sirf affected tasks move karne hain?</p>`,[
+    {label:'Keep original plan',primary:true,onClick:async()=>{logActivity('Busy overlap decision','Kept original schedule');await persistNow();closeModal();}},
+    {label:'Move affected tasks to next free slot',onClick:async()=>{affected.forEach(t=>{state.backlog[t.id]={...t,state:'open',decision:'busy-overlap'};rescheduleBacklog(t);});await persistNow();closeModal();renderAll();}},
+    {label:'Shift affected subject roadmaps',onClick:async()=>{subjects.forEach(sub=>state.shiftEvents.push({subject:sub,effectiveDate:addDays(affected[0].date,1),fromDay:affected.find(t=>t.subject===sub)?.planDay||null,createdAt:Date.now()}));affected.forEach(t=>{state.backlog[t.id]={...t,state:'shifted',decision:'busy-shift'};});await persistNow();closeModal();renderAll();}}
+  ]);
+}
+function toggleBusyTimer(){if(!requireCloud())return;if(!state.busyTimer){showModal('Start open-ended busy timer',`<p>Timer abhi se chalega. Stop karne par exact elapsed time aur beech mein affected study sessions calculate honge.</p><div class="field"><label>What are you busy with?</label><input id="timerName" placeholder="e.g. Unexpected work"></div>`,[
+      {label:'Start timer now',primary:true,onClick:async()=>{state.busyTimer={name:$('timerName').value.trim()||'Busy task',startAt:Date.now(),startDate:today()};logActivity('Busy timer started',state.busyTimer.name);alertUser('Busy timer started',`${state.busyTimer.name} · ${fmtTime(new Date().toTimeString().slice(0,5))}`,{date:today()});await persistNow();closeModal();renderAll();}}
+    ]);}
+  else stopBusyTimer();
+}
+function stopBusyTimer(){if(!requireCloud()||!state.busyTimer)return;const timer=state.busyTimer,endAt=Date.now(),elapsed=Math.max(1,Math.round((endAt-timer.startAt)/60000));const affected=[];let d=timer.startDate;for(let i=0;i<=Math.min(30,dayDiff(timer.startDate,today()));i++,d=addDays(d,1)){allTasksForDate(d).forEach(t=>{if(!t.start||!t.end||t.kind!=='study'||t.status!=='pending')return;const a=dateTimeMs(d,t.start),b=dateTimeMs(d,t.end);if(a<endAt&&b>timer.startAt)affected.push(t);});}
+  const endDate=today(),endTime=new Date().toTimeString().slice(0,5);state.busyBlocks[`timer_${timer.startAt}`]={id:`timer_${timer.startAt}`,date:timer.startDate,start:new Date(timer.startAt).toTimeString().slice(0,5),end:timer.startDate===endDate?endTime:'23:59',name:timer.name,reason:`Open timer · ${elapsed} minutes`};state.busyTimer=null;logActivity('Busy timer stopped',`${timer.name} · ${elapsed} minutes`);alertUser('Busy timer stopped',`${timer.name} · ${elapsed} minutes. ${affected.length} study task(s) checked.`,{date:endDate});persistNow().then(()=>{renderAll();if(affected.length)showBusyImpact(affected,`Busy timer ${elapsed} minutes chala. Neeche affected topics hain.`);else showModal('Busy timer complete',`<p>${escapeHTML(timer.name)} · <strong>${elapsed} minutes</strong></p><p>Koi pending study session overlap detect nahi hua.</p>`,[{label:'Done',primary:true,onClick:closeModal}]);});}
+
+function overdueCount(date=today()){return allTasksForDate(date).filter(isOverdue).length;}
+function renderHero(){const d=today(),tasks=allTasksForDate(d),now=new Date(),mins=now.getHours()*60+now.getMinutes();const current=tasks.find(t=>t.start&&minOf(t.start)<=mins&&minOf(t.end)>mins);const next=tasks.find(t=>t.start&&minOf(t.start)>mins&&t.status!=='done'&&t.status!=='skipped');const planNo=dayDiff(state.startDate,d)+1;const mode=getMode(d);
+  $('heroEyebrow').textContent=`${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · Current activity`;
+  $('heroTitle').textContent=current?current.title:(overdueCount(d)?'A study task needs your decision':'You are in flexible time');
+  $('heroDesc').textContent=current?(current.detail||'Current scheduled activity.'):overdueCount(d)?'Planned study time nikal gaya. Pending topic ko Done ya Skip mark karo.':'Abhi koi fixed activity nahi chal rahi. Recovery, personal time ya next planned task ke liye available ho.';
+  $('dayChip').textContent=planNo>=1&&planNo<=50?`Plan Day ${planNo} / 50`:'Outside 50-day plan';$('routineChip').textContent=modeLabel(mode);$('nextTitle').textContent=next?.title||'No upcoming activity';$('nextDesc').textContent=next?.detail||'Aage ka koi pending fixed task nahi.';$('nextTime').textContent=next?`${fmtTime(next.start)} – ${fmtTime(next.end)}`:'Flexible time';
+}
+function renderStats(){const d=today(),tasks=allTasksForDate(d),done=tasks.filter(t=>t.status==='done').length,pending=tasks.filter(t=>(t.status==='pending'||isOverdue(t))&&['study','rescheduled'].includes(t.kind)).length;$('doneCount').textContent=done;$('pendingCount').textContent=pending;$('backlogCount').textContent=countOpenBacklog();$('navBacklogCount').textContent=countOpenBacklog()?`(${countOpenBacklog()})`:'';updateXP();}
+function renderToday(){const d=today(),mode=getMode(d),tasks=allTasksForDate(d);$('todaySub').textContent=`${fmtDate(d)} · ${modeLabel(mode)}`;$('todayTimeline').innerHTML=tasks.length?tasks.map(taskHTML).join(''):'<div class="empty">Saturday ka school/holiday mode choose karo; uske baad exact routine dikhega.</div>';
+  const study=tasks.filter(t=>t.kind==='study');const w=getStudyWindow(d);$('studyCapacityTag').textContent=w?`${w.minutes} min study planned`:'Saturday mode pending';
+  $('todaySubjects').innerHTML=study.length?study.map(t=>`<div class="subject-card"><div class="subject-top"><strong>${SUBJECTS[t.subject].name}</strong>${statusLabel(t)}</div><h4>${escapeHTML(t.title)}</h4><p>${escapeHTML(t.detail)}</p><div class="kpi-inline" style="margin-top:8px"><span>${fmtTime(t.start)}–${fmtTime(t.end)}</span><span>·</span><span>${t.duration} min focus</span></div><div class="action-row"><button class="mini-button" data-task-action="done" data-task-id="${escapeHTML(t.id)}">Done</button><button class="mini-button" data-task-action="skip" data-task-id="${escapeHTML(t.id)}">Skip</button><button class="mini-button" data-go-roadmap="${t.subject}">Full roadmap</button></div></div>`).join(''):'<div class="empty">Aaj 50-day plan ke andar nahi hai, ya Saturday mode select nahi hua. Day 1 date Settings mein change kar sakte ho.</div>';
+  const modeBtns=$('dayModeButtons');modeBtns.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));$('modeNote').textContent=mode==='unset'?'Saturday variable hai — aaj School day ya Holiday choose karo.':mode==='holiday'?'School nahi hai; 10–11 AM system start aur 11 AM–1 PM study window. Tabla class apne fixed time par rahegi.':mode==='missed'?'School attend nahi kiya; schedule holiday-style flexible mode mein hai. Tabla class phir bhi apne fixed time par rahegi.':'School 7:30 AM–3:30 PM; usually 4 PM tak free. No morning study.';
+  const back=Object.values(state.backlog).filter(b=>b.state==='open').slice(0,3);$('homeBacklog').innerHTML=back.length?back.map(b=>`<div class="backlog-item"><div><strong>${escapeHTML(b.title)}</strong><p>${escapeHTML(SUBJECTS[b.subject]?.name||'Study')} · missed ${fmtDate(b.date)}</p></div><button class="mini-button" data-backlog-review="${escapeHTML(b.id)}">Review</button></div>`).join(''):'<div class="empty">No open backlog. Good.</div>';
+  if(state.busyTimer){$('busyTimerBtn').textContent=`Stop busy timer · ${Math.round((Date.now()-state.busyTimer.startAt)/60000)}m running`;}else $('busyTimerBtn').textContent='Start open-ended busy timer';
+  $('doneCurrentBtn').disabled=!tasks.some(t=>currentlyActiveTask(t)&&!['anchor','break','busy','flex'].includes(t.kind));
+}
+function renderAll(){if(!$('app')||$('app').classList.contains('hidden'))return;checkOverdue();renderHero();renderStats();renderToday();if(activeView==='schedule')renderSchedule();if(activeView==='roadmap')renderRoadmap();if(activeView==='calendar')renderCalendar();if(activeView==='backlog')renderBacklog();if(activeView==='history')renderHistory();renderNotifications();}
+
+function renderSchedule(){
+  const d=$('scheduleDate').value||today();
+  if(!$('scheduleDate').value)$('scheduleDate').value=d;
+  const mode=getMode(d),profile=getStudyProfile(d);
+  $('scheduleDayTitle').textContent=`${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${modeLabel(mode)}`;
+  $('scheduleDayDesc').textContent=`Plan Day ${dayDiff(state.startDate,d)+1} · Clear start/end times for each study subject, break, tabla and meal.`;
+  $('scheduleModeNotice').textContent=profile?profile.note:(mode==='unset'?'Saturday variable hai. School day ya Holiday select karo; exact matching study blocks phir show honge.':'Is date ke liye koi study block configured nahi hai.');
+  $('scheduleModeButtons').querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+  $('scheduleTimeline').innerHTML=allTasksForDate(d).map(taskHTML).join('')||'<div class="empty">No schedule data.</div>';
+  renderWeeklyAnchors();
+}
+function renderWeeklyAnchors(){
+  const items=[
+    ['Monday','4:00–4:15 settle + snack · 4:15–4:55 ACC · 5:05–5:45 ECO · 6:00–6:30 tabla practice · 6:45–7:25 BST · 7:25–7:40 study recap · Dinner 8 PM · Sleep 9 PM.'],
+    ['Tuesday','4:00–4:30 tabla self-practice · 4:30–7:00 tabla class · 7:10–7:35 ACC · 7:40–8:00 ECO · Dinner 8–8:30 · 8:30–8:55 BST · Sleep 9 PM.'],
+    ['Wednesday','4:00–4:10 settle · 4:10–4:50 ACC · 5:00–5:40 ECO · 5:50–6:20 BST · 6:30–9:00 tabla class · Return and sleep.'],
+    ['Thursday','4:30–7:00 tabla class · 7:10–7:35 ACC · 7:40–8:00 ECO · Dinner 8–8:30 · 8:30–8:55 BST · Sleep 9 PM.'],
+    ['Friday','4:00–4:15 settle + snack · 4:15–4:55 ACC · 5:05–5:45 ECO · 5:55–6:20 BST · 6:30–9:00 tabla class · Return and sleep.'],
+    ['Saturday · School','4:15–4:55 ACC · 5:05–5:45 ECO · 6:15–6:45 tabla self-practice · 7:00–7:40 BST · 7:40–7:55 study recap · Dinner 8 PM · Sleep 9 PM.'],
+    ['Saturday · Holiday / Sunday','10–11 system start · 11–11:40 ACC · 11:50–12:30 ECO · 12:40–1:10 BST · 1:15–1:45 tabla · 1:45–2:30 lunch/rest · 2:30–3:30 extra practice · 3:45–7:45 flexible/family time · Dinner 8 PM · Sleep 9 PM.']
+  ];
+  $('weeklyAnchors').innerHTML=items.map(([d,t])=>`<div class="routine-card"><strong>${d}</strong><p>${escapeHTML(t)}</p></div>`).join('');
+}
+function statusForPlanDay(subject,n){const found=Object.values(state.tasks).filter(t=>t.subject===subject&&t.planDay===n).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0];return found?.status||'upcoming';}
+function renderRoadmap(){if(!$('roadmapGrid'))return;const arr=ROADMAPS[activeSubject];$('roadmapHeading').textContent=`${SUBJECTS[activeSubject].name} · 50-day roadmap`;$('planDatesLabel').textContent=`Day 1: ${fmtDate(state.startDate,{day:'numeric',month:'short',year:'numeric'})}`;let done=0,skipped=0;for(let n=1;n<=50;n++){const st=statusForPlanDay(activeSubject,n);if(st==='done')done++;if(st==='skipped')skipped++;}
+  $('roadmapCompletion').textContent=`${done} / 50 done`;$('roadmapProgressText').textContent=`${done} complete · ${skipped} skipped or repeated · source topic order preserved`;$('roadmapProgressBar').style.width=`${done/50*100}%`;
+  $('roadmapGrid').innerHTML=Array.from({length:50},(_,i)=>{const n=i+1,item=arr[String(n)],st=statusForPlanDay(activeSubject,n),base=dayDiff(state.startDate,today())+1,classes=['roadmap-day',n===base?'today':'',st==='done'?'done':'',st==='skipped'?'skipped':''].join(' ');return `<details class="${classes}"><summary><span class="day-number">DAY ${n}</span><div style="min-width:0;flex:1"><h4>${escapeHTML(item.title)}</h4></div>${st==='done'?'<span class="tag good day-status">Done</span>':st==='skipped'?'<span class="tag late day-status">Skipped</span>':'<span class="tag day-status">Open</span>'}<span class="expand">⌄</span></summary><p class="day-description">${escapeHTML(item.detail)}</p></details>`;}).join('');
+  document.querySelectorAll('#subjectTabs button').forEach(b=>b.classList.toggle('active',b.dataset.subject===activeSubject));renderStudyMethods();}
+function renderStudyMethods(){const data=[['Accountancy · 120 min','10 min recall · 35 min concept learning · 10 min short break · 45 min independent numerical practice · 15 min checking/correction · 5 min closing recall.','Target: 8–12 journal entries where relevant; 3–5 partnership numericals; 1 complete long question on practice days.'],['Economics · 120 min','10 min previous revision · 35 min new concept · 10 min break · 40 min independent practice · 20 min answer writing · 5 min final recall.','Practice: numericals, diagrams, MCQs, NCERT-based answers and case studies.'],['Business Studies · 120 min','10 min previous revision · 45 min NCERT concepts · 20 min keywords/short notes · 30 min case-study/application · 10 min written answers · 5 min recall.','Practice: definitions, differences, processes, case studies, MCQs and 3/4/6-mark answers.']];$('studyMethods').innerHTML=data.map(([h,p,t])=>`<div class="method-card"><strong>${h}</strong><p>${escapeHTML(p)}<br><br>${escapeHTML(t)}</p></div>`).join('');}
+
+function renderCalendar(){const year=calendarCursor.getFullYear(),month=calendarCursor.getMonth(),first=new Date(year,month,1).getDay(),days=new Date(year,month+1,0).getDate();$('monthTitle').textContent=calendarCursor.toLocaleDateString('en-IN',{month:'long',year:'numeric'});let html=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-label">${x}</div>`).join('');for(let i=0;i<first;i++)html+='<div class="cal-day muted"></div>';for(let day=1;day<=days;day++){const d=localDateKey(new Date(year,month,day,12)),tasks=allTasksForDate(d),done=tasks.filter(t=>t.status==='done').length,skip=tasks.filter(t=>t.status==='skipped').length,busy=Object.values(state.busyBlocks).filter(x=>x.date===d).length;const markers=[done?'<i class="marker done"></i>':'',skip?'<i class="marker skipped"></i>':'',busy?'<i class="marker busy"></i>':''].join('');html+=`<button class="cal-day ${d===today()?'today':''} ${d===selectedCalendarDate?'selected':''}" data-cal-date="${d}"><strong>${day}</strong><div class="cal-markers">${markers}</div><small>${done} done · ${skip} skip</small></button>`;}$('calendarGrid').innerHTML=html;renderCalendarDetail(selectedCalendarDate);}
+function renderCalendarDetail(d){const tasks=allTasksForDate(d),done=tasks.filter(t=>t.status==='done').length,study=tasks.filter(t=>t.kind==='study');$('calendarDayDetail').innerHTML=`<div class="panel-head"><div><h3>${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h3><small>${done} tasks marked done · ${study.length} study topics scheduled</small></div><button class="button" data-open-date="${d}">Open timetable</button></div>${tasks.length?`<div class="task-list">${tasks.map(taskHTML).join('')}</div>`:'<div class="empty">No saved activities on this date.</div>'}`;}
+function renderBacklog(){const open=Object.values(state.backlog).filter(b=>b.state==='open').sort((a,b)=>a.date.localeCompare(b.date));$('backlogSummary').textContent=`${open.length} open`;$('backlogItems').innerHTML=open.length?open.map(b=>`<div class="backlog-item"><div style="min-width:0;flex:1"><strong>${escapeHTML(b.title)}</strong><p>${escapeHTML(SUBJECTS[b.subject]?.name||'Study topic')} · Day ${b.planDay||'—'} · skipped ${fmtDate(b.date)}<br>${escapeHTML(b.detail||'')}</p></div><div class="actions"><button class="mini-button" data-backlog-action="reschedule" data-backlog-id="${escapeHTML(b.id)}">Next free slot</button><button class="mini-button" data-backlog-action="shift" data-backlog-id="${escapeHTML(b.id)}">Shift roadmap</button><button class="mini-button" data-backlog-action="done" data-backlog-id="${escapeHTML(b.id)}">Complete</button></div></div>`).join(''):'<div class="empty">No pending backlog topics.</div>';
+  const res=Object.values(state.rescheduled).filter(x=>x.status==='pending');$('rescheduledItems').innerHTML=res.length?res.map(t=>`<div class="backlog-item"><div><strong>${escapeHTML(t.title)}</strong><p>${fmtDate(t.date)} · ${fmtTime(t.start)}–${fmtTime(t.end)}</p></div><div class="actions"><button class="mini-button" data-rescheduled-done="${escapeHTML(t.id)}">Done</button><button class="mini-button" data-rescheduled-skip="${escapeHTML(t.id)}">Skip</button></div></div>`).join(''):'<div class="empty">No catch-up sessions scheduled.</div>';}
+async function backlogAction(id,action){const b=state.backlog[id];if(!b||!requireCloud())return;if(action==='reschedule'){rescheduleBacklog(b);await persistNow();}else if(action==='shift'){state.shiftEvents.push({subject:b.subject,effectiveDate:addDays(b.date,1),fromDay:b.planDay,createdAt:Date.now()});b.state='shifted';b.decision='shift';await persistNow();}else if(action==='done'){b.state='completed';state.tasks[id]={...b,status:'done',updatedAt:Date.now()};state.xp+=10;logActivity('Backlog completed',b.title,b.date);await persistNow();}renderAll();}
+function renderHistory(){const d=$('historyDate').value||today();$('historyDate').value=d;$('historyTitle').textContent=`Activity · ${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}`;const tasks=Object.values(state.tasks).filter(t=>t.date===d&&['done','skipped'].includes(t.status));const blocks=Object.values(state.busyBlocks).filter(t=>t.date===d);const logs=state.activity.filter(x=>x.date===d);let rows=[...tasks.map(t=>({time:t.start||'',type:t.status,detail:t.title})),...blocks.map(b=>({time:b.start||'',type:'Busy',detail:b.name})),...logs.map(l=>({time:new Date(l.at).toTimeString().slice(0,5),type:l.type,detail:l.detail}))].sort((a,b)=>a.time.localeCompare(b.time));$('historyMeta').textContent=`${tasks.length} marked task(s) · ${blocks.length} busy block(s) · ${logs.length} event(s)`;$('historyList').innerHTML=rows.length?rows.map(r=>`<div class="history-item"><div><strong>${escapeHTML(r.detail)}</strong><p>${escapeHTML(r.type)}</p></div><span class="tag">${r.time?fmtTime(r.time):'—'}</span></div>`).join(''):'<div class="empty">Is date ke liye abhi koi marked activity nahi.</div>';}
+function renderNotifications(){const unread=state.alerts.filter(a=>!a.read).length;$('notificationCount').textContent=unread;$('notificationCount').classList.toggle('hidden',!unread);$('notificationList').innerHTML=state.alerts.length?state.alerts.slice(0,50).map(a=>`<div class="alert-item"><div><strong>${escapeHTML(a.title)}</strong><p>${escapeHTML(a.message)}${a.date?` · ${fmtDate(a.date)}`:''}</p></div>${a.read?'':'<span class="tag warn">New</span>'}</div>`).join(''):'<div class="empty">No alerts.</div>';}
+
+function openDateInSchedule(d){$('scheduleDate').value=d;showView('schedule');renderSchedule();}
+function handleActionClick(e){const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.view){showView(b.dataset.view);return;}if(b.dataset.go){showView(b.dataset.go);return;}if(b.dataset.goRoadmap){activeSubject=b.dataset.goRoadmap;showView('roadmap');return;}
+  if(b.dataset.mode){const d=b.dataset.modeDate||today();setDayMode(d,b.dataset.mode);return;}
+  if(b.dataset.taskAction){const id=b.dataset.taskId;const d=id.slice(0,10);const t=findTaskById(id,d);if(t)changeTaskStatus(t,b.dataset.taskAction==='done'?'done':'skipped');return;}
+  if(b.dataset.calDate){selectedCalendarDate=b.dataset.calDate;renderCalendar();return;}if(b.dataset.openDate){openDateInSchedule(b.dataset.openDate);return;}
+  if(b.dataset.subject){activeSubject=b.dataset.subject;renderRoadmap();return;}
+  if(b.dataset.backlogReview){showView('backlog');return;}
+  if(b.dataset.backlogId){backlogAction(b.dataset.backlogId,b.dataset.backlogAction);return;}
+  if(b.dataset.rescheduledDone){const t=state.rescheduled[b.dataset.rescheduledDone];if(t)changeTaskStatus(t,'done');return;}if(b.dataset.rescheduledSkip){const t=state.rescheduled[b.dataset.rescheduledSkip];if(t)changeTaskStatus(t,'skipped');return;}
+}
+function bindStatic(){
+  document.addEventListener('click',handleActionClick);
+  $('pinUnlock').onclick=unlockPin;$('pinInput').addEventListener('keydown',e=>{if(e.key==='Enter')unlockPin();});
+  $('modalClose').onclick=closeModal;$('modalOverlay').addEventListener('click',e=>{if(e.target===$('modalOverlay'))closeModal();});
+  $('notificationsBtn').onclick=()=>{$('notificationsPanel').classList.toggle('hidden');renderNotifications();};
+  $('markAlertsRead').onclick=async()=>{state.alerts.forEach(a=>a.read=true);await persistNow();renderNotifications();};
+  $('doneCurrentBtn').onclick=()=>{const t=allTasksForDate(today()).find(t=>currentlyActiveTask(t)&&!['anchor','break','busy','flex'].includes(t.kind));if(t)changeTaskStatus(t,'done');};
+  $('busyBlockBtn').onclick=()=>showBusyModal(today());$('scheduleAddBusy').onclick=()=>showBusyModal($('scheduleDate').value||today());$('busyTimerBtn').onclick=toggleBusyTimer;$('scheduleStartTimer').onclick=toggleBusyTimer;
+  $('scheduleDate').onchange=renderSchedule;$('scheduleTodayBtn').onclick=()=>{$('scheduleDate').value=today();renderSchedule();};
+  $('historyDate').onchange=renderHistory;$('historyTodayBtn').onclick=()=>{$('historyDate').value=today();renderHistory();};
+  $('subjectTabs').addEventListener('click',e=>{const b=e.target.closest('[data-subject]');if(b){activeSubject=b.dataset.subject;renderRoadmap();}});
+  $('prevMonth').onclick=()=>{calendarCursor.setMonth(calendarCursor.getMonth()-1);renderCalendar();};$('nextMonth').onclick=()=>{calendarCursor.setMonth(calendarCursor.getMonth()+1);renderCalendar();};
+  $('saveSettingsBtn').onclick=async()=>{const v=$('startDate').value;if(!v){toast('Day 1 date set karo.');return;}state.startDate=v;logActivity('Plan start date updated',fmtDate(v));await persistNow();renderAll();toast('Plan start date Firebase mein save ho gayi.');};
+  $('retryFirebaseBtn').onclick=()=>connectFirebase();
+  $('copyFirebaseUrlBtn').onclick=async()=>{const data=FIREBASE_CONFIG.databaseURL;try{await navigator.clipboard.writeText(data);toast('Realtime Database URL copied.');}catch{showModal('Realtime Database URL',`<div class="rule-box">${escapeHTML(data)}</div>`,[{label:'Close',primary:true,onClick:closeModal}]);}};
+}
+async function unlockPin(){const v=$('pinInput').value;if(v!=='1010'){$('pinError').textContent='Incorrect PIN. Try again.';$('pinInput').value='';$('pinInput').focus();return;}$('pinError').textContent='';$('pinGate').classList.add('hidden');$('app').classList.remove('hidden');$('scheduleDate').value=today();$('historyDate').value=today();$('startDate').value=state.startDate;cloudStatus('Connecting to Firebase…');await connectFirebase();if(!$('startDate').value)$('startDate').value=state.startDate;renderAll();}
+function tickClock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});$('todayLabel').textContent=d.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});if(!$('app').classList.contains('hidden')){renderHero();if(state.busyTimer)$('busyTimerBtn').textContent=`Stop busy timer · ${Math.round((Date.now()-state.busyTimer.startAt)/60000)}m running`;}}
+function init(){bindStatic();tickClock();setInterval(tickClock,1000);$('pinInput').focus();}
+init();
