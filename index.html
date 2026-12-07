@@ -54,6 +54,24 @@
 .chapter-progress{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0 8px;padding:8px 9px;border:1px solid #2e2e2e;border-radius:8px;background:#101010}
 .chapter-progress span{flex:1;min-width:160px;font-size:10px;color:#aaa}.chapter-progress strong{font-size:10px;color:#ddd}.chapter-progress small{font-size:9px;color:#bda979}
 .roadmap-day-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+
+/* Subject-change + decision notifications */
+.subject-change-btn{font-size:9px;padding:5px 7px;color:#c9c9c9;border-color:#3c3c3c;background:#121212;letter-spacing:.1px}
+.subject-change-btn:hover{border-color:#888;color:#fff;background:#202020}
+.subject-change-preview{margin:12px 0;padding:12px;border:1px solid #3b3b3b;border-radius:11px;background:linear-gradient(145deg,#171717,#101010)}
+.subject-change-preview strong{font-size:11px;color:#e8e8e8;letter-spacing:.3px}
+.subject-change-preview p{font-size:11px;line-height:1.6;color:#aaa;margin:7px 0 0;white-space:pre-line}
+.alert-card{padding:10px 0;border-bottom:1px solid #292929}
+.alert-card:last-child{border-bottom:0}
+.alert-item{padding:0;border:0;align-items:flex-start}
+.alert-copy{min-width:0;flex:1}
+.alert-copy p{line-height:1.5;overflow-wrap:anywhere}
+.alert-copy small{display:block;margin-top:5px;font-size:9px;color:#666}
+.alert-actions{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0 0}
+.alert-actions .mini-button{font-size:10px;padding:6px 9px}
+.alert-actions .alert-agree{border-color:#3b5944;color:#b5d9bd;background:#111a14}
+.alert-actions .alert-disagree{border-color:#5a3737;color:#e0adad;background:#1a1111}
+
 </style>
 </head>
 <body>
@@ -145,7 +163,7 @@
     </section>
 
     <section class="view" id="view-schedule">
-      <div class="section-head"><div><h2>Timetable</h2><p>Date-wise real routine, planned study, busy blocks and completion status.</p></div><div class="toolbar"><input id="scheduleDate" type="date"><button class="button" id="scheduleTodayBtn">Today</button></div></div>
+      <div class="section-head"><div><h2>Timetable</h2><p>Date-wise routine + study blocks. Har study slot par subtle Subject change control hai; replaced core topic automatically next eligible study day par shift hota hai.</p></div><div class="toolbar"><input id="scheduleDate" type="date"><button class="button" id="scheduleTodayBtn">Today</button></div></div>
       <div class="panel">
         <div class="panel-head"><div><h3 id="scheduleDayTitle">Daily schedule</h3><small id="scheduleDayDesc">Choose a date to inspect the full timeline.</small></div><div class="mode-row" id="scheduleModeButtons"><button class="button" data-mode="school">School</button><button class="button" data-mode="holiday">Holiday</button><button class="button" data-mode="missed">Missed</button></div></div>
         <div class="notice" id="scheduleModeNotice"></div>
@@ -196,7 +214,7 @@
           <button class="button" id="retryFirebaseBtn" type="button" style="margin-top:2px">Retry Firebase connection</button>
           <button class="button" id="copyFirebaseUrlBtn" type="button" style="margin:8px 0 2px">Copy Realtime Database URL</button>
           <p style="color:#888;font-size:10px;margin:10px 0 0">Database URL: <b>https://time-tabel-f975f-default-rtdb.firebaseio.com</b></p>
-          <p style="color:#999;font-size:10px;line-height:1.7;margin-top:10px">Storage paths: <b>studyCommandCenter/template</b> mein complete 150-day roadmap + weekly routine; <b>studyCommandCenter/progress</b> mein task status, busy blocks, backlog, history, XP, day modes aur settings. Changes automatically cloud sync hote hain.</p>
+          <p style="color:#999;font-size:10px;line-height:1.7;margin-top:10px">Storage paths: <b>studyCommandCenter/template</b> mein complete 150-day roadmap + weekly routine; <b>studyCommandCenter/progress</b> mein task status, subject changes, change decisions, busy blocks, backlog, history, XP, day modes aur settings. Changes automatically cloud sync hote hain.</p>
           <div class="notice red" style="margin-top:13px">Security warning: tumhare current Realtime Database Rules public hain. Is setting mein internet par koi bhi database data read, edit ya delete kar sakta hai. PIN 1010 sirf screen lock hai, Firebase security nahi. Is build mein no-sign-up direct connection use ho raha hai, isliye current public rules ke saath personal data private nahi rahega. Sensitive information yahan store mat karna.</div>
           <p style="color:#888;font-size:10px;line-height:1.7">Agar future mein Rules ko private/authenticated karoge, direct unauthenticated sync permission-denied dega. Us waqt authenticated user-based rules aur sign-in setup zaroori hoga.</p>
         </div>
