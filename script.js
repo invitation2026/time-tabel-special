@@ -81,6 +81,7 @@ const DEFAULT_STATE = {
   startDateMigrated: false,
   tasks: {},
   subjectChanges: {},
+  chapterCompletions: {},
   dayModes: {},
   busyBlocks: {},
   rescheduled: {},
@@ -94,6 +95,8 @@ const DEFAULT_STATE = {
 };
 let state = structuredCloneSafe(DEFAULT_STATE);
 let db = null, cloudReady = false, saveTimer = null, activeView = 'home', activeSubject = 'acc';
+let persistQueue = Promise.resolve();
+let busyTimerActionInProgress = false;
 let calendarCursor = new Date(); calendarCursor.setDate(1);
 let selectedCalendarDate = localDateKey(new Date());
 
@@ -110,11 +113,66 @@ function timeFromMin(v){return `${String(Math.floor(v/60)).padStart(2,'0')}:${St
 function dateTimeMs(date,time){const [y,m,d]=date.split('-').map(Number),[h,mi]=time.split(':').map(Number);return new Date(y,m-1,d,h,mi,0,0).getTime();}
 function escapeHTML(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function toast(msg){const el=$('toast');el.textContent=msg;el.classList.remove('hidden');clearTimeout(toast._timer);toast._timer=setTimeout(()=>el.classList.add('hidden'),2700);}
-function showModal(title,body,actions=[]){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;$('modalActions').innerHTML='';actions.forEach(a=>{const b=document.createElement('button');b.className=`button ${a.primary?'primary':''} ${a.danger?'danger':''}`;b.textContent=a.label;b.onclick=async()=>{try{await a.onClick?.();}catch(e){console.error(e);toast(e.message||'Action failed');}};$('modalActions').appendChild(b);});$('modalOverlay').classList.remove('hidden');}
+function showModal(title,body,actions=[]){$('modalTitle').textContent=title;$('modalBody').innerHTML=body;$('modalActions').innerHTML='';actions.forEach(a=>{const b=document.createElement('button');b.type='button';b.className=`button ${a.primary?'primary':''} ${a.danger?'danger':''}`;b.textContent=a.label;b.onclick=async()=>{try{await a.onClick?.();}catch(e){console.error(e);toast(e.message||'Action failed');}};$('modalActions').appendChild(b);});$('modalOverlay').classList.remove('hidden');}
 function closeModal(){$('modalOverlay').classList.add('hidden');}
 function showView(view){activeView=view;document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.view===view));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===`view-${view}`));if(view==='calendar')renderCalendar();if(view==='roadmap')renderRoadmap();if(view==='backlog')renderBacklog();if(view==='history')renderHistory();if(view==='schedule')renderSchedule();window.scrollTo({top:0,behavior:'smooth'});}
-function alertUser(title,message,meta={}){const item={id:`a_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,title,message,createdAt:Date.now(),read:false,...meta};state.alerts.unshift(item);state.alerts=state.alerts.slice(0,150);}
-function logActivity(type,detail,date=today()){state.activity.unshift({id:`h_${Date.now()}_${Math.random().toString(36).slice(2,6)}`,type,detail,date,at:Date.now()});state.activity=state.activity.slice(0,500);}
+function alertUser(title,message,meta={}){const item={id:`a_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,title,message,createdAt:Date.now(),read:false,...meta};state.alerts.unshift(item);state.alerts=state.alerts.slice(0,150);return item;}
+function resolveTaskAlerts(taskId,resolution,message=''){
+  if(!taskId)return;const now=Date.now();
+  (state.alerts||[]).forEach(a=>{if(a.metaTaskId===taskId&&!a.resolved){a.read=true;a.resolved=resolution;a.resolvedAt=now;if(message)a.message=`${a.message||''} ${message}`.trim();}});
+}
+function markBacklogAlerts(taskId,resolution,message=''){
+  (state.alerts||[]).forEach(a=>{if(a.metaTaskId===taskId&&a.actionType==='backlog-created'){a.read=true;a.resolved=resolution;a.backlogState=resolution;a.resolvedAt=Date.now();if(message)a.message=`${a.message||''} ${message}`.trim();}});
+}
+function repairLegacyWorkflowState(){
+  let changed=false;
+  // Legacy Undo Skip left an OPEN backlog card even though the same task was pending in its timetable slot.
+  Object.values(state.backlog||{}).forEach(b=>{
+    if(!b||b.state!=='open'||!b.id)return;
+    const saved=state.tasks?.[b.id];
+    const active=(b.date?scheduledStudyTasks(b.date):[]).find(t=>t.id===b.id);
+    if(saved?.status==='pending'&&active?.status==='pending'){
+      b.state='restored-to-timetable';b.decision='legacy-undo-skip-repaired';b.resolvedAt=Date.now();
+      resolveTaskAlerts(b.id,'restored-to-timetable','This topic is back in its timetable slot; it is not backlog.');
+      markBacklogAlerts(b.id,'restored-to-timetable','Topic restored to timetable; no backlog action is needed.');changed=true;
+    }
+  });
+  // Any original core topic displaced by an active subject-change is automatically shifted, never backlog.
+  Object.values(state.subjectChanges||{}).forEach(record=>{
+    if(!record||!isCoreSubject(record.originalSubject)||!Number.isFinite(Number(record.originalPlanDay)))return;
+    const originalId=`${record.date}_${record.originalSubject}_D${Number(record.originalPlanDay)}`;
+    const displacedDate=record.nextStudyDate||(record.returnSlotKey?record.date:null);
+    const back=state.backlog?.[originalId];
+    if(back&&back.state==='open'){back.state='auto-rescheduled';back.decision='subject-change-auto-shift';back.rescheduledByChangeId=record.changeId;back.resolvedAt=Date.now();changed=true;}
+    (state.alerts||[]).forEach(a=>{
+      if(a.metaTaskId===originalId&&!a.resolved){
+        a.read=true;a.resolved='auto-rescheduled';a.resolvedAt=Date.now();a.autoShiftChangeId=record.changeId;
+        a.message=`${a.message||''} This topic is already automatically placed back into the timetable${displacedDate?` from ${fmtDate(displacedDate)}`:''}; it is not backlog. No Done / Skip action is needed.`.trim();
+        changed=true;
+      }
+    });
+  });
+  // Migrate older backlog alerts: only a genuinely OPEN, skipped item gets backlog controls.
+  (state.alerts||[]).forEach(a=>{
+    if(!a.metaTaskId)return;
+    const saved=state.tasks?.[a.metaTaskId],back=state.backlog?.[a.metaTaskId];
+    if(back?.state==='open'&&saved?.status==='skipped'&&!a.resolved){
+      if(a.actionType!=='backlog-created'||a.backlogState!=='open'){a.actionType='backlog-created';a.backlogState='open';changed=true;}
+      return;
+    }
+    if(back&&back.state!=='open'&&!a.resolved){
+      const resolution=({scheduled:'rescheduled',shifted:'shifted',completed:'completed','auto-rescheduled':'auto-rescheduled','restored-to-timetable':'restored-to-timetable'})[back.state]||'resolved';
+      a.read=true;a.resolved=resolution;a.resolvedAt=Date.now();
+      a.message=`${a.message||''} This backlog item is already ${back.state.replaceAll('-',' ')}; no further Done / Skip decision is needed.`.trim();changed=true;return;
+    }
+    if(!a.resolved&&(saved?.status==='done'||saved?.status==='skipped')){
+      if(saved.status==='skipped'&&back?.state==='open'){a.actionType='backlog-created';a.backlogState='open';changed=true;return;}
+      a.read=true;a.resolved=saved.status;a.resolvedAt=Date.now();changed=true;
+    }
+  });
+  return changed;
+}
+function logActivity(type,detail,date=today(),meta={}){state.activity.unshift({id:`h_${Date.now()}_${Math.random().toString(36).slice(2,6)}`,type,detail,date,at:Date.now(),...meta});state.activity=state.activity.slice(0,500);}
 function mergeState(saved){const merged=structuredCloneSafe(DEFAULT_STATE);if(!saved||typeof saved!=='object')return merged;for(const [k,v] of Object.entries(saved)){if(v&&typeof v==='object'&&!Array.isArray(v)&&merged[k]&&typeof merged[k]==='object'&&!Array.isArray(merged[k]))merged[k]={...merged[k],...v};else merged[k]=v;}return merged;}
 function migrateLegacyDefaultStartDate(){
   // Previous bundled/default plan used 10 Dec 2026. The user confirmed that
@@ -224,23 +282,27 @@ async function connectFirebase(){
     const ref=db.ref(`${RTDB_ROOT}/progress`);
     window.__plannerRef=ref;
     const snap=await ref.once('value');
-    let migratedStartDate=false;
+    let migratedStartDate=false,workflowRepairNeeded=false,rewardRepairNeeded=false,backlogRepairNeeded=false,schemaRepairNeeded=false;
     if(snap.exists()){
       const data=snap.val()||{};
+      schemaRepairNeeded=Number(data.schemaVersion||0)<8;
       state=mergeState(data.state||{});
       migratedStartDate=migrateLegacyDefaultStartDate();
+      workflowRepairNeeded=repairLegacyWorkflowState();
+      rewardRepairNeeded=reconcilePlanDayRewards();
+      backlogRepairNeeded=reconcilePlanDayBacklogs();
     }else{
       await ref.set({
         state,
-        schemaVersion:5,
+        schemaVersion:8,
         appName:'Study Command Center',
         firebaseProjectId:FIREBASE_CONFIG.projectId,
         createdAt:firebase.database.ServerValue.TIMESTAMP,
         updatedAt:firebase.database.ServerValue.TIMESTAMP
       });
     }
-    if(migratedStartDate){
-      await ref.update({state,updatedAt:firebase.database.ServerValue.TIMESTAMP});
+    if(migratedStartDate||workflowRepairNeeded||rewardRepairNeeded||backlogRepairNeeded||schemaRepairNeeded){
+      await ref.update({state,schemaVersion:8,dataScope:'single-user-shared-planner',updatedAt:firebase.database.ServerValue.TIMESTAMP});
     }
 
     phase='Planner progress write + read-back verification';
@@ -278,26 +340,42 @@ async function connectFirebase(){
 }
 async function persistNow(){
   if(!cloudReady||!window.__plannerRef){cloudStatus('Not saved · Realtime Database offline','bad');return false;}
-  try{
-    window.__lastLocalWrite=Date.now();
-    cloudStatus('Saving to Realtime Database…');
-    await window.__plannerRef.set({
-      state,
-      schemaVersion:5,
-      appName:'Study Command Center',
-      firebaseProjectId:FIREBASE_CONFIG.projectId,
-      updatedAt:firebase.database.ServerValue.TIMESTAMP
-    });
-    cloudStatus('Synced to Realtime Database','ok');
-    $('firebaseNotice').textContent=`Connected to ${FIREBASE_CONFIG.projectId} · Latest planner update saved successfully.`;
-    $('firebaseNotice').className='notice green';
-    return true;
-  }catch(error){
-    showFirebaseError(error,'save');
-    return false;
-  }
+  if(saveTimer){clearTimeout(saveTimer);saveTimer=null;}
+  const ref=window.__plannerRef;
+  // Snapshot at call-time; serialize writes so rapid actions cannot overtake one another.
+  const stateSnapshot=structuredCloneSafe(state);
+  const operation=async()=>{
+    if(!cloudReady||ref!==window.__plannerRef)return false;
+    try{
+      window.__lastLocalWrite=Date.now();
+      cloudStatus('Saving to Realtime Database…');
+      await ref.set({
+        state:stateSnapshot,
+        schemaVersion:8,
+        appName:'Study Command Center',
+        firebaseProjectId:FIREBASE_CONFIG.projectId,
+        dataScope:'single-user-shared-planner',
+        updatedAt:firebase.database.ServerValue.TIMESTAMP
+      });
+      cloudStatus('Synced to Realtime Database','ok');
+      $('firebaseNotice').textContent=`Connected to ${FIREBASE_CONFIG.projectId} · Single planner record saved successfully.`;
+      $('firebaseNotice').className='notice green';
+      return true;
+    }catch(error){
+      showFirebaseError(error,'save');
+      return false;
+    }
+  };
+  const pending=persistQueue.then(operation,operation);
+  persistQueue=pending.then(()=>undefined,()=>undefined);
+  return pending;
 }
-function queueSave(){if(!cloudReady){cloudStatus('Not saved · Realtime Database offline','bad');return;}clearTimeout(saveTimer);cloudStatus('Saving…');saveTimer=setTimeout(()=>persistNow(),350);}
+async function persistOrRollback(before,message='Save failed. Previous state restored; try again.') {
+  const saved=await persistNow();
+  if(!saved){state=before;renderAll();toast(message);return false;}
+  return true;
+}
+function queueSave(){if(!cloudReady){cloudStatus('Not saved · Realtime Database offline','bad');return;}clearTimeout(saveTimer);cloudStatus('Saving…');saveTimer=setTimeout(()=>{saveTimer=null;persistNow();},350);}
 function requireCloud(){if(!cloudReady){toast('Realtime Database connected nahi hai; action abhi save nahi hoga. Settings mein Retry Firebase connection dabao.');return false;}return true;}
 
 function getMode(date){const wd=parseDate(date).getDay();if(wd===0)return 'holiday';if(state.dayModes[date]?.mode)return state.dayModes[date].mode;if(wd===6)return 'unset';return 'school';}
@@ -313,14 +391,23 @@ function getStudyOrdinal(date){
   }
   return ordinal;
 }
+function planDayWasCompletedBefore(subject,planDay,date){
+  const cutoff=dateTimeMs(date,'00:00');
+  const group=getChapterGroup(subject,Number(planDay));
+  const full=getChapterCompletion(subject,group[0],group[1]);
+  if(full?.completedAt&&Number(full.completedAt)<cutoff)return true;
+  const priorDate=addDays(date,-1);
+  return getPlanDayTaskRecords(subject,planDay).some(record=>taskStatusAsOf(record.id,priorDate,record.status||'upcoming')==='done');
+}
 function getPlanDay(subject,date){
   const raw=getStudyOrdinal(date);
   if(raw<1)return 0;
   const shiftUnits=(state.shiftEvents||[]).filter(x=>x.subject===subject&&x.effectiveDate<=date)
     .reduce((sum,x)=>sum+(Number.isFinite(Number(x.dayDelta))?Number(x.dayDelta):1),0);
   let planDay=Math.max(1,raw-shiftUnits),guard=0;
-  // An early completed roadmap day is not repeated when the normal sequence reaches it.
-  while(planDay<=50&&statusForPlanDay(subject,planDay)==='done'&&guard++<50)planDay++;
+  // Keep today's assigned day stable after a same-day Done action. Completed days
+  // only roll forward on later dates, so history and today's task IDs do not jump.
+  while(planDay<=50&&planDayWasCompletedBefore(subject,planDay,date)&&guard++<50)planDay++;
   return planDay;
 }
 function getNextStudyDate(fromDate){
@@ -330,6 +417,126 @@ function getNextStudyDate(fromDate){
 function subjectChangeSlotKey(date,slotIndex){return `${date}__slot_${Number(slotIndex)}`;}
 function isCoreSubject(subject){return Object.prototype.hasOwnProperty.call(SUBJECTS,subject);}
 function isCoreStudyTask(task){return !!task&&isCoreSubject(task.subject)&&Number.isFinite(Number(task.planDay));}
+function getPlanDayTaskRecords(subject,planDay,excludeTaskId=null){
+  const records=new Map();
+  const add=(id,record)=>{
+    if(!record||id===excludeTaskId||record.subject!==subject||Number(record.planDay)!==Number(planDay)||!['study','rescheduled'].includes(record.kind))return;
+    const prior=records.get(id);
+    // state.tasks is the canonical status record; rescheduled/backlog are fallbacks.
+    if(!prior||record===state.tasks?.[id])records.set(id,{...record,id});
+  };
+  Object.entries(state.rescheduled||{}).forEach(([id,record])=>add(id,record));
+  Object.entries(state.backlog||{}).forEach(([id,record])=>add(id,record));
+  Object.entries(state.tasks||{}).forEach(([id,record])=>add(id,record));
+  return [...records.values()];
+}
+function taskHasPlanDayXP(record){
+  if(!record||xpValueForTask(record)<=0)return false;
+  if(record.xpAwarded===true)return true;
+  // Legacy Done records without XP metadata had already received the original reward.
+  return record.xpAwarded==null&&record.status==='done';
+}
+function setTaskRewardRecord(record,xpAwarded,value=0){
+  if(!record?.id)return;
+  const id=record.id;
+  const base=state.tasks[id]||state.rescheduled[id]||state.backlog[id]||record;
+  const updated={...base,xpAwarded:!!xpAwarded,xpAwardedValue:xpAwarded?Math.max(0,Number(value)||xpValueForTask(base)):0};
+  state.tasks[id]=updated;
+  if(state.rescheduled[id])state.rescheduled[id]={...state.rescheduled[id],xpAwarded:updated.xpAwarded,xpAwardedValue:updated.xpAwardedValue};
+  if(state.backlog[id])state.backlog[id]={...state.backlog[id],xpAwarded:updated.xpAwarded,xpAwardedValue:updated.xpAwardedValue};
+}
+function getOtherPlanDayRewardOwner(task){
+  if(!isCoreStudyTask(task))return null;
+  return getPlanDayTaskRecords(task.subject,task.planDay,task.id).find(taskHasPlanDayXP)||null;
+}
+function reconcilePlanDayRewards(){
+  const groups=new Map();let changed=false;
+  Object.values({...(state.backlog||{}),...(state.rescheduled||{}),...(state.tasks||{})}).forEach(record=>{
+    if(!isCoreStudyTask(record))return;
+    const key=`${record.subject}:${Number(record.planDay)}`;
+    if(!groups.has(key))groups.set(key,[]);
+  });
+  for(const [key] of groups){
+    const [subject,dayText]=key.split(':');
+    const records=getPlanDayTaskRecords(subject,Number(dayText));
+    const owners=records.filter(taskHasPlanDayXP);
+    if(owners.length<=1){
+      const only=owners[0];
+      if(only&&only.xpAwarded!==true){setTaskRewardRecord(only,true,Number(only.xpAwardedValue)||xpValueForTask(only));changed=true;}
+      continue;
+    }
+    owners.sort((a,b)=>Number(a.completedAt||a.updatedAt||0)-Number(b.completedAt||b.updatedAt||0));
+    const keep=owners[0];
+    if(keep.xpAwarded!==true){setTaskRewardRecord(keep,true,Number(keep.xpAwardedValue)||xpValueForTask(keep));changed=true;}
+    owners.slice(1).forEach(extra=>{
+      const value=Number(extra.xpAwardedValue)||xpValueForTask(extra);
+      state.xp=Math.max(0,Number(state.xp||0)-value);
+      setTaskRewardRecord(extra,false,0);changed=true;
+    });
+  }
+  return changed;
+}
+function resolvePlanDayBacklogs(subject,planDay,completedTaskId,now){
+  const resolved=[];
+  Object.entries(state.backlog||{}).forEach(([id,item])=>{
+    if(id===completedTaskId||!item||item.subject!==subject||Number(item.planDay)!==Number(planDay)||!['open','scheduled'].includes(item.state))return;
+    resolved.push({id,previousState:item.state,previousDecision:item.decision||null});
+    item.state='completed';item.decision='plan-day-completed';item.completedAt=now;item.resolvedByTaskId=completedTaskId;
+    markBacklogAlerts(id,'completed','Another saved session completed this Plan Day; duplicate backlog entry closed.');
+  });
+  return resolved;
+}
+function restorePlanDayBacklogs(task,entries){
+  if(!isCoreStudyTask(task)||!Array.isArray(entries)||!entries.length)return;
+  // If another copy of this Plan Day remains Done, its backlog stays resolved.
+  if(statusForPlanDay(task.subject,Number(task.planDay))==='done')return;
+  entries.forEach(saved=>{
+    const item=state.backlog?.[saved.id];
+    if(!item||item.resolvedByTaskId!==task.id)return;
+    item.state=saved.previousState||'open';item.decision=saved.previousDecision||null;
+    delete item.completedAt;delete item.resolvedByTaskId;
+    state.alerts.filter(a=>a.metaTaskId===saved.id&&a.actionType==='backlog-created').forEach(a=>{
+      a.read=false;a.resolved=null;a.resolvedAt=null;a.backlogState='open';
+    });
+  });
+}
+function transferPlanDayBacklogResolution(task,entries){
+  if(!isCoreStudyTask(task)||!Array.isArray(entries)||!entries.length)return;
+  if(statusForPlanDay(task.subject,Number(task.planDay))!=='done')return;
+  const keeper=getPlanDayTaskRecords(task.subject,task.planDay,task.id).find(r=>r.status==='done');
+  if(!keeper)return;
+  const base=state.tasks[keeper.id]||state.rescheduled[keeper.id]||keeper;
+  const merged=[...(base.resolvedPlanDayBacklogs||[])];
+  const seen=new Set(merged.map(x=>x.id));
+  entries.forEach(x=>{
+    if(x?.id&&!seen.has(x.id)){merged.push(x);seen.add(x.id);}
+    const item=state.backlog?.[x?.id];if(item)item.resolvedByTaskId=keeper.id;
+  });
+  state.tasks[keeper.id]={...base,resolvedPlanDayBacklogs:merged};
+}
+function reconcilePlanDayBacklogs(){
+  let changed=false;const groups=new Map();
+  Object.values(state.backlog||{}).forEach(item=>{
+    if(!item||!['open','scheduled'].includes(item.state)||!isCoreStudyTask(item))return;
+    const key=`${item.subject}:${Number(item.planDay)}`;
+    if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);
+  });
+  for(const [key,items] of groups){
+    const [subject,day]=key.split(':');
+    if(statusForPlanDay(subject,Number(day))!=='done')continue;
+    const doneRecord=getPlanDayTaskRecords(subject,Number(day)).find(r=>r.status==='done');
+    if(!doneRecord)continue;
+    const owner=state.tasks[doneRecord.id]||doneRecord;
+    const resolved=[...(owner.resolvedPlanDayBacklogs||[])];const seen=new Set(resolved.map(x=>x.id));
+    items.forEach(item=>{
+      if(!seen.has(item.id)){resolved.push({id:item.id,previousState:item.state,previousDecision:item.decision||null});seen.add(item.id);}
+      item.state='completed';item.decision='plan-day-completed';item.completedAt=Number(owner.completedAt||owner.updatedAt)||Date.now();item.resolvedByTaskId=doneRecord.id;
+      markBacklogAlerts(item.id,'completed','This Plan Day is already completed by a saved session.');changed=true;
+    });
+    state.tasks[doneRecord.id]={...owner,resolvedPlanDayBacklogs:resolved};
+  }
+  return changed;
+}
 function taskSubjectName(task){
   if(!task)return 'Study';
   if(task.subject==='other')return task.customSubjectName||'Other';
@@ -537,13 +744,23 @@ function renderStudyBreakdown(task, variant='timeline') {
   const parsed=parseRoadmapDetail(item?.detail||task.detail, item?.title||task.title);
   const shown=parsed.topics.slice(0,3);
   const remaining=Math.max(0,parsed.topics.length-shown.length);
+  const chapterProgress=getChapterProgress(task.subject,day,task.date||null);
+  const chapterStatus=chapterProgress.complete
+    ? 'CHAPTER COMPLETE'
+    : `${chapterProgress.done}/${chapterProgress.total} plan days done · ${chapterProgress.remaining} remaining`;
   const list=(arr)=>arr.length?`<ul>${arr.map(x=>`<li>${escapeHTML(x)}</li>`).join('')}</ul>`:'<p class="study-empty-line">Is day ke source plan mein separate list nahi di gayi.</p>';
   const practice=parsed.practice.length?`<div class="study-detail-section"><span>Practice / output</span>${list(parsed.practice)}</div>`:'';
   const subtopics=parsed.subtopics.length?`<div class="study-detail-section"><span>Subtopics to understand</span>${list(parsed.subtopics)}</div>`:'';
   const other=parsed.other.length?`<div class="study-detail-section"><span>Extra notes</span>${list(parsed.other)}</div>`:'';
+  const completionNote=task.chapterFullCompleted
+    ? '<small class="chapter-coverage-note">This chapter was manually confirmed as fully covered. This task does not add study minutes or XP.</small>'
+    : task.planDayCoveredByOther
+      ? '<small class="chapter-coverage-note">This Plan Day is already completed in another saved / catch-up session. No duplicate XP or study minutes are added here.</small>'
+      : '<small class="chapter-coverage-note">Done marks this Plan Day. The chapter completes only when every Plan Day in this chapter is Done.</small>';
   return `<div class="study-breakdown ${variant==='target'?'target-view':''}">
     <div class="study-id-row"><span class="tag">FOCUSED STUDY · ${Number(task.duration||0)} MIN</span>${variant==='target'?'':`<span class="study-subject-pill">${escapeHTML(subj?.name||'Study')}</span>`}<span class="study-day-pill">PLAN DAY ${day}</span></div>
     <div class="study-field"><span>CHAPTER / UNIT</span><strong>${escapeHTML(chapter)}</strong></div>
+    <div class="chapter-progress-inline ${chapterProgress.complete?'complete':''}"><strong>${escapeHTML(chapterStatus)}</strong>${completionNote}</div>
     <div class="study-field focus"><span>TODAY'S EXACT TOPIC</span><strong>${escapeHTML(item?.title||task.title)}</strong></div>
     <div class="study-topic-preview"><span>TOPICS IN THIS SESSION</span>${shown.length?`<ul>${shown.map(x=>`<li>${escapeHTML(x)}</li>`).join('')}</ul>`:'<p>Open the full plan for topic details.</p>'}${remaining?`<small>+ ${remaining} more topic(s) inside details</small>`:''}</div>
     <details class="study-more"><summary>Open full subtopics + what to do in this block</summary>
@@ -553,7 +770,6 @@ function renderStudyBreakdown(task, variant='timeline') {
     </details>
   </div>`;
 }
-
 function scheduledStudyTasks(date){
   const profile=getStudyProfile(date);
   if(!profile)return [];
@@ -565,32 +781,51 @@ function scheduledStudyTasks(date){
     const duration=minOf(session.end)-minOf(session.start);
     if(change){
       const saved=state.tasks[change.id];
-      tasks.push({...change,date,start:session.start,end:session.end,slotIndex,duration,
-        kind:change.subject==='other'?'otherStudy':'study',status:saved?.status||change.status||'pending'});
+      const day=Number(change.planDay);
+      const chapterGroup=isCoreSubject(change.subject)&&Number.isFinite(day)?getChapterGroup(change.subject,day):null;
+      const chapterRecord=chapterGroup?chapterCompletionAsOf(change.subject,chapterGroup[0],chapterGroup[1],date):null;
+      const chapterFullCompleted=!!chapterRecord?.completedAt;
+      const ownStatus=taskStatusAsOf(change.id,date,saved?.status||change.status||'pending');
+      const planDayCoveredByOther=!chapterFullCompleted&&isCoreSubject(change.subject)&&Number.isFinite(day)&&
+        statusForPlanDay(change.subject,day,date)==='done'&&ownStatus!=='done';
+      const status=chapterFullCompleted||planDayCoveredByOther?'done':ownStatus;
+      tasks.push({...change,date,start:session.start,end:session.end,slotIndex,duration,chapterFullCompleted,planDayCoveredByOther,
+        manualChapterCoverage:chapterFullCompleted&&!saved?.actualMinutes,
+        kind:change.subject==='other'?'otherStudy':'study',status,
+        actualMinutes:saved?.actualMinutes??(chapterFullCompleted||planDayCoveredByOther?0:undefined)});
       return;
     }
     const sub=session.subject,planDay=getPlanDay(sub,date),item=ROADMAPS[sub]?.[String(planDay)];
     if(!item||consumedPlanDays.has(`${sub}:${planDay}`))return;
     const id=`${date}_${sub}_D${planDay}`;
+    const chapterGroup=getChapterGroup(sub,planDay);
+    const chapterRecord=chapterCompletionAsOf(sub,chapterGroup[0],chapterGroup[1],date);
+    const chapterFullCompleted=!!chapterRecord?.completedAt;
+    const saved=state.tasks[id];
+    const ownStatus=taskStatusAsOf(id,date,saved?.status||'pending');
+    const planDayCoveredByOther=!chapterFullCompleted&&statusForPlanDay(sub,planDay,date)==='done'&&ownStatus!=='done';
+    const status=chapterFullCompleted||planDayCoveredByOther?'done':ownStatus;
     tasks.push({id,date,start:session.start,end:session.end,title:`${SUBJECTS[sub].short} · Day ${planDay} — ${item.title}`,
       detail:`${item.detail}\n\n${buildStudyGuide(sub,planDay,duration)}`,subject:sub,planDay,kind:'study',
-      status:state.tasks[id]?.status||'pending',duration,source:'roadmap',slotIndex});
+      status,duration,source:'roadmap',slotIndex,chapterFullCompleted,planDayCoveredByOther,
+      manualChapterCoverage:chapterFullCompleted&&!Number(saved?.actualMinutes),
+      actualMinutes:saved?.actualMinutes??(chapterFullCompleted||planDayCoveredByOther?0:undefined)});
   });
   (profile.breaks||[]).forEach((b,i)=>tasks.push({id:`${date}_study_break_${i}`,date,start:b.start,end:b.end,title:b.title,detail:b.detail,kind:'break',status:'fixed'}));
   if(profile.wrap)tasks.push({id:`${date}_study_wrap`,date,start:profile.wrap.start,end:profile.wrap.end,title:profile.wrap.title,detail:profile.wrap.detail,kind:'break',status:'fixed'});
   if(profile.extra){
     const id=`${date}_extra_practice_lab`;
-    tasks.push({id,date,start:profile.extra.start,end:profile.extra.end,title:'Extra practice lab · weakest topic',detail:'60-minute extension: 10 min choose today’s weakest topic from Accountancy / Economics / BST; 40 min solve independently (numericals, diagrams, case study or board question); 10 min check and correct mistakes. Ye next roadmap day nahi hai—sirf deeper practice hai.',kind:'practice',duration:60,status:state.tasks[id]?.status||'pending',source:'extra-practice'});
+    tasks.push({id,date,start:profile.extra.start,end:profile.extra.end,title:'Extra practice lab · weakest topic',detail:'60-minute extension: 10 min choose today’s weakest topic from Accountancy / Economics / BST; 40 min solve independently (numericals, diagrams, case study or board question); 10 min check and correct mistakes. Ye next roadmap day nahi hai—sirf deeper practice hai.',kind:'practice',duration:60,status:taskStatusAsOf(id,date,state.tasks[id]?.status||'pending'),source:'extra-practice'});
   }
   return tasks;
 }
 function routineTasks(date){
   const wd=parseDate(date).getDay(),mode=getMode(date),holiday=mode==='holiday'||mode==='missed';
   const out=[];
-  const add=(id,start,end,title,kind,detail='')=>out.push({id:`${date}_${id}`,date,start,end,title,kind,detail,status:state.tasks[`${date}_${id}`]?.status||'fixed'});
+  const add=(id,start,end,title,kind,detail='')=>{const taskId=`${date}_${id}`;out.push({id:taskId,date,start,end,title,kind,detail,status:taskStatusAsOf(taskId,date,state.tasks[taskId]?.status||'fixed')});};
   // Exercise timing was not supplied; retain it as an untimed morning anchor.
   const exerciseId=`${date}_exercise`;
-  out.push({id:exerciseId,date,start:null,end:null,title:'Morning exercise / getting ready',kind:'anchor',detail:'Exercise ends around 5:40–6:00 AM. Exact start time was not specified; school mornings are not used for study.',status:state.tasks[exerciseId]?.status||'fixed'});
+  out.push({id:exerciseId,date,start:null,end:null,title:'Morning exercise / getting ready',kind:'anchor',detail:'Exercise ends around 5:40–6:00 AM. Exact start time was not specified; school mornings are not used for study.',status:taskStatusAsOf(exerciseId,date,state.tasks[exerciseId]?.status||'fixed')});
 
   if(holiday){
     add('system-start','10:00','11:00','Start day + system setup','anchor','10–11 AM: freshen up, breakfast / light snack, desk set-up, water bottle ready, open today’s roadmap. Study begins at 11 AM.');
@@ -645,12 +880,24 @@ function routineTasks(date){
 }
 function allTasksForDate(date){
   const tasks=[...routineTasks(date),...scheduledStudyTasks(date)];
-  Object.values(state.busyBlocks).filter(b=>b.date===date).forEach(b=>tasks.push({id:b.id,date,start:b.start,end:b.end,title:b.name,kind:'busy',detail:b.reason||'Busy block',status:state.tasks[b.id]?.status||'fixed'}));
-  Object.values(state.rescheduled).filter(x=>x.date===date&&(x.status==='pending'||state.tasks[x.id]?.status==='pending')).forEach(r=>{const savedStatus=state.tasks[r.id]?.status||r.status||'pending';if(savedStatus==='pending')tasks.push({...r,kind:'rescheduled',title:`Catch-up · ${r.title}`,detail:r.detail||'Rescheduled backlog topic',status:savedStatus});});
+  Object.values(state.busyBlocks).filter(b=>b.date===date).forEach(b=>tasks.push({id:b.id,date,start:b.start,end:b.end,title:b.name,kind:'busy',detail:b.reason||'Busy block',status:taskStatusAsOf(b.id,date,state.tasks[b.id]?.status||'fixed')}));
+  Object.values(state.rescheduled).filter(x=>x.date===date).forEach(r=>{
+    const savedStatus=taskStatusAsOf(r.id,date,state.tasks[r.id]?.status||r.status||'pending');
+    if(!['pending','done','skipped'].includes(savedStatus))return;
+    const core=isCoreSubject(r.subject)&&Number.isFinite(Number(r.planDay));
+    // Hide only an unfinished duplicate when the Plan Day is already complete.
+    // Keep a genuinely Done / Skipped catch-up visible in its own date's history.
+    if(core&&savedStatus==='pending'&&statusForPlanDay(r.subject,Number(r.planDay),date)==='done')return;
+    if(core&&savedStatus==='pending'){
+      const [from,to]=getChapterGroup(r.subject,Number(r.planDay));
+      if(chapterCompletionAsOf(r.subject,from,to,date)?.completedAt)return;
+    }
+    tasks.push({...r,kind:'rescheduled',title:`Catch-up · ${r.title}`,detail:r.detail||'Rescheduled backlog topic',status:savedStatus});
+  });
   return tasks.sort((a,b)=>(a.start||'00:00').localeCompare(b.start||'00:00'));
 }
-function isOverdue(task,now=new Date()){if(!task.start||!task.end||task.status!=='pending'||!['study','rescheduled','otherStudy'].includes(task.kind))return false;return dateTimeMs(task.date,task.end)<now.getTime();}
-function statusLabel(task){if(task.status==='done')return '<span class="tag good">Done</span>';if(task.status==='skipped')return '<span class="tag late">Skipped</span>';if(isOverdue(task))return '<span class="tag late">Needs review</span>';if(task.kind==='study'||task.kind==='otherStudy')return '<span class="tag">Study</span>';if(task.kind==='practice')return '<span class="tag">Study extension</span>';if(task.kind==='break')return '<span class="tag">Break</span>';if(task.kind==='flex')return '<span class="tag">Flexible</span>';if(task.kind==='tablaClass')return '<span class="tag warn">Tabla class</span>';if(task.kind==='tablaPractice')return '<span class="tag warn">Tabla practice</span>';if(task.kind==='busy')return '<span class="tag warn">Busy</span>';if(task.kind==='rescheduled')return '<span class="tag warn">Catch-up</span>';return '<span class="tag">Routine</span>'; }
+function isOverdue(task,now=new Date()){if(task?.chapterFullCompleted||!task.start||!task.end||task.status!=='pending'||!['study','rescheduled','otherStudy'].includes(task.kind))return false;return dateTimeMs(task.date,task.end)<now.getTime();}
+function statusLabel(task){if(task.chapterFullCompleted)return '<span class="tag good">Chapter covered</span>';if(task.planDayCoveredByOther)return '<span class="tag good">Done via saved / catch-up session</span>';if(task.status==='done')return '<span class="tag good">Done</span>';if(task.status==='skipped')return '<span class="tag late">Skipped</span>';if(isOverdue(task))return '<span class="tag late">Needs review</span>';if(task.kind==='study'||task.kind==='otherStudy')return '<span class="tag">Study</span>';if(task.kind==='practice')return '<span class="tag">Study extension</span>';if(task.kind==='break')return '<span class="tag">Break</span>';if(task.kind==='flex')return '<span class="tag">Flexible</span>';if(task.kind==='tablaClass')return '<span class="tag warn">Tabla class</span>';if(task.kind==='tablaPractice')return '<span class="tag warn">Tabla practice</span>';if(task.kind==='busy')return '<span class="tag warn">Busy</span>';if(task.kind==='rescheduled')return '<span class="tag warn">Catch-up</span>';return '<span class="tag">Routine</span>'; }
 function taskHTML(t){
   const over=isOverdue(t),cls=['task',t.status==='done'?'done':'',over?'overdue':''].join(' ');
   const current=currentlyActiveTask(t);const time=t.start?`${fmtTime(t.start)}<small>${fmtTime(t.end)}</small>`:'<span class="muted">Morning</span>';
@@ -665,8 +912,8 @@ function findTaskById(id,dateHint=null){if(state.rescheduled[id])return state.re
 function countOpenBacklog(){return Object.values(state.backlog).filter(b=>b.state==='open').length;}
 function updateXP(){const xp=Number(state.xp||0),level=Math.floor(xp/100)+1,progress=xp%100;$('xpCount').textContent=xp;$('levelText').textContent=`Level ${level} · ${levelName(level)}`;$('levelBadge').textContent=`LEVEL ${level}`;$('xpProgress').style.width=`${progress}%`;$('xpToNext').textContent=`${progress} / 100 XP`;$('streakDetail').textContent=`${calculateStreak()} day streak · Keep the rhythm steady.`;$('streakChip').textContent=`${calculateStreak()} day streak`;}
 function levelName(level){return level>=10?'Consistent achiever':level>=5?'Strong routine':level>=3?'Building momentum':'Getting started';}
-function calculateStreak(){const doneDates=new Set(Object.values(state.tasks).filter(t=>t.status==='done'&&t.kind==='study').map(t=>t.date));let d=today(),n=0;if(!doneDates.has(d))d=addDays(d,-1);for(let i=0;i<60&&doneDates.has(d);i++,d=addDays(d,-1))n++;return n;}
-function checkOverdue(){const d=today(),now=new Date();allTasksForDate(d).filter(t=>isOverdue(t,now)).forEach(t=>{const exists=state.alerts.some(a=>a.metaTaskId===t.id&&!a.resolved);if(!exists)alertUser('Study task needs a decision',`${t.title} ka planned time nikal gaya. Done ya Skip mark karo.`,{date:d,metaTaskId:t.id});});}
+function calculateStreak(){const doneDates=new Set(Object.values(state.tasks).filter(t=>t.status==='done'&&['study','rescheduled'].includes(t.kind)).map(t=>t.date));let d=today(),n=0;if(!doneDates.has(d))d=addDays(d,-1);for(let i=0;i<60&&doneDates.has(d);i++,d=addDays(d,-1))n++;return n;}
+function checkOverdue(){const d=today(),now=new Date();allTasksForDate(d).filter(t=>isOverdue(t,now)).forEach(t=>{const exists=state.alerts.some(a=>a.metaTaskId===t.id&&!a.resolved);if(!exists)alertUser('Study task needs a decision',`${t.title} ka planned time nikal gaya. Abhi timetable mein active hai: Done mark karo ya Skip karke backlog mein bhejo.`,{date:d,metaTaskId:t.id,actionType:'task-needs-decision'});});}
 
 function isFocusStudyTask(task){return ['study','rescheduled','practice','otherStudy'].includes(task?.kind);}
 function xpValueForTask(task){if(['tablaPractice','tablaClass'].includes(task?.kind))return 5;if(isFocusStudyTask(task))return 10;return 0;}
@@ -680,15 +927,17 @@ function completedFocusMinutes(subject=null){
 }
 function getDateFocusSummary(date){
   const all=allTasksForDate(date).filter(isFocusStudyTask);
-  const core=all.filter(t=>t.kind!=='practice');
+  const isActuallyTimed=t=>!t.planDayCoveredByOther&&(!t.manualChapterCoverage || Number(t.actualMinutes??state.tasks[t.id]?.actualMinutes??0)>0);
+  const core=all.filter(t=>t.kind!=='practice'&&isActuallyTimed(t));
   const extra=all.filter(t=>t.kind==='practice');
+  const actualFor=t=>Math.max(0,Number(t.planDayCoveredByOther?0:(state.tasks[t.id]?.actualMinutes??t.actualMinutes??(t.manualChapterCoverage?0:(t.status==='done'?(state.tasks[t.id]?.duration??t.duration??0):0))))||0);
   const totals=list=>{
     const planned=list.reduce((s,t)=>s+Math.max(0,Number(t.duration)||0),0);
-    const done=list.filter(t=>t.status==='done').reduce((s,t)=>s+Math.max(0,Number(state.tasks[t.id]?.actualMinutes??state.tasks[t.id]?.duration??t.duration??0)),0);
+    const done=list.filter(t=>t.status==='done').reduce((s,t)=>s+actualFor(t),0);
     const skipped=list.filter(t=>t.status==='skipped').reduce((s,t)=>s+Math.max(0,Number(t.duration)||0),0);
     return {planned,done,skipped,pending:Math.max(0,planned-done-skipped)};
   };
-  return {...totals(core),core,extra,...{extraTotals:totals(extra)}};
+  return {...totals(core),core,extra,extraTotals:totals(extra)};
 }
 function renderStudyHoursSummary(date=today()){
   const el=$('studyHoursSummary');if(!el)return;
@@ -697,7 +946,7 @@ function renderStudyHoursSummary(date=today()){
     const row=report.core.filter(t=>t.subject===sub);
     if(!row.length)return '';
     const planned=row.reduce((s,t)=>s+(Number(t.duration)||0),0);
-    const done=row.filter(t=>t.status==='done').reduce((s,t)=>s+(Number(state.tasks[t.id]?.actualMinutes??state.tasks[t.id]?.duration??t.duration)||0),0);
+    const done=row.filter(t=>t.status==='done').reduce((s,t)=>s+(Number(state.tasks[t.id]?.actualMinutes??t.actualMinutes??(t.manualChapterCoverage?0:(state.tasks[t.id]?.duration??t.duration)))||0),0);
     const skipped=row.filter(t=>t.status==='skipped').reduce((s,t)=>s+(Number(t.duration)||0),0);
     return `<span><b>${escapeHTML(SUBJECTS[sub].short)}</b> ${formatFocusMinutes(done)} / ${formatFocusMinutes(planned)}${skipped?` · ${formatFocusMinutes(skipped)} skipped`:''}</span>`;
   }).filter(Boolean).join('');
@@ -705,6 +954,8 @@ function renderStudyHoursSummary(date=today()){
   el.innerHTML=`<div class="study-hours-head"><strong>Core study time</strong><span>${formatFocusMinutes(report.done)} completed / ${formatFocusMinutes(report.planned)} planned</span></div><div class="study-hours-track"><i style="width:${report.planned?Math.min(100,report.done/report.planned*100):0}%"></i></div><div class="study-hours-meta"><span>${formatFocusMinutes(report.pending)} remaining</span><span>${formatFocusMinutes(report.skipped)} skipped</span></div><div class="study-hours-subjects">${subjectRows||'<span>No subject study blocks scheduled.</span>'}</div>${extra.planned?`<div class="study-hours-meta"><span>Optional extra practice: ${formatFocusMinutes(extra.done)} / ${formatFocusMinutes(extra.planned)} completed</span><span>${formatFocusMinutes(extra.pending)} remaining</span></div>`:''}<small>Done mark karne par block ke planned focus minutes log hote hain; ye stopwatch reading nahi hai.</small>`;
 }
 function taskActionButtons(task){
+  if(task.chapterFullCompleted)return '<span class="tag good">Chapter fully completed · no further action</span>';
+  if(task.planDayCoveredByOther)return '<span class="tag good">Plan Day completed in another session</span>';
   if(task.status==='done'||task.status==='skipped'){
     return `<button class="mini-button" data-task-action="reset" data-task-id="${escapeHTML(task.id)}" data-task-date="${escapeHTML(task.date)}">Undo ${task.status==='done'?'Done':'Skip'}</button>`;
   }
@@ -712,78 +963,140 @@ function taskActionButtons(task){
 }
 async function changeTaskStatus(task,status){
   if(!task||!requireCloud())return;
-  if(status==='reset')status='pending';
+  if(task.chapterFullCompleted){toast('Ye chapter already fully covered mark hai. Chapter ko reopen karne ke liye Roadmap mein Undo full completion use karo.');return;}
+  const wasReset=status==='reset';
+  if(wasReset)status='pending';
   if(!['done','skipped','pending'].includes(status))return;
-  const previousRecord=state.tasks[task.id]||null;
+  const before=structuredCloneSafe(state);
+  const previousRecord=state.tasks[task.id]||state.rescheduled[task.id]||null;
   const previous=previousRecord?.status||task.status||'pending';
+  if(previous===status&&!wasReset){toast(`Task already ${status}.`);return;}
   const now=Date.now(),xpValue=xpValueForTask(task);
-  const saved={...task,status,updatedAt:now};
+  const backlogBefore=state.backlog?.[task.id]?structuredCloneSafe(state.backlog[task.id]):null;
+  const alreadyRewarded=taskHasPlanDayXP(previousRecord||task);
+  const otherRewardOwner=isCoreStudyTask(task)?getOtherPlanDayRewardOwner(task):null;
+  const shouldAward=status==='done'&&xpValue>0&&!alreadyRewarded&&!otherRewardOwner;
+  const saved={...task,...(previousRecord||{}),status,updatedAt:now};
   if(status==='done'){
     saved.completedAt=now;
     saved.actualMinutes=isFocusStudyTask(task)?Math.max(0,Number(task.duration)||0):0;
+    saved.xpAwarded=alreadyRewarded||shouldAward;
+    saved.xpAwardedValue=alreadyRewarded?(Number(previousRecord?.xpAwardedValue)||xpValue):(shouldAward?xpValue:0);
     delete saved.skippedAt;
+    saved.resolvedPlanDayBacklogs=resolvePlanDayBacklogs(task.subject,Number(task.planDay),task.id,now);
   }else if(status==='skipped'){
-    saved.skippedAt=now;
-    saved.actualMinutes=0;
-    delete saved.completedAt;
+    saved.skippedAt=now;saved.actualMinutes=0;saved.xpAwarded=false;saved.xpAwardedValue=0;delete saved.completedAt;
+    saved.resolvedPlanDayBacklogs=previousRecord?.resolvedPlanDayBacklogs||task.resolvedPlanDayBacklogs||[];
   }else{
-    saved.actualMinutes=0;
-    delete saved.completedAt;
-    delete saved.skippedAt;
+    saved.actualMinutes=0;saved.xpAwarded=false;saved.xpAwardedValue=0;delete saved.completedAt;delete saved.skippedAt;
+    saved.resolvedPlanDayBacklogs=previousRecord?.resolvedPlanDayBacklogs||task.resolvedPlanDayBacklogs||[];
   }
   state.tasks[task.id]=saved;
   const changedRecord=Object.values(state.subjectChanges||{}).find(x=>x?.id===task.id);
   const changedAlert=changedRecord?state.alerts.find(a=>a.changeId===changedRecord.changeId):null;
   if(changedRecord){
-    changedRecord.status=status==='reset'?'pending':status;
-    if(status==='done'){changedRecord.decision='agreed';if(changedAlert){changedAlert.read=true;changedAlert.resolved='completed';}}
-    else if(status==='skipped'){if(changedAlert){changedAlert.read=true;changedAlert.resolved='skipped';}}
-    else if(status==='reset'){changedRecord.decision='pending';if(changedAlert){changedAlert.read=false;delete changedAlert.resolved;}}
+    changedRecord.status=status;
+    if(status==='done'){changedRecord.decision='completed';if(changedAlert){changedAlert.read=true;changedAlert.resolved='completed';changedAlert.resolvedAt=now;}}
+    else if(status==='skipped'){changedRecord.decision='skipped';if(changedAlert){changedAlert.read=true;changedAlert.resolved='skipped';changedAlert.resolvedAt=now;}}
+    else if(wasReset){changedRecord.decision='pending';if(changedAlert){changedAlert.read=true;changedAlert.resolved='reopened';changedAlert.resolvedAt=now;}}
   }
 
   if(status==='done'){
-    if(previous!=='done'){
-      if(xpValue)state.xp=Number(state.xp||0)+xpValue;
-      const note=isFocusStudyTask(task)?` · ${saved.actualMinutes} min focus logged`:'';
-      logActivity('Done',`${task.title}${note}`,task.date);
+    if(shouldAward)state.xp=Number(state.xp||0)+xpValue;
+    const note=isFocusStudyTask(task)?` · ${saved.actualMinutes} min focus logged`:'';
+    if(previous!=='done')logActivity('Done',`${task.title}${note}`,task.date,{taskId:task.id,status:'done',subject:task.subject||null,planDay:task.planDay??null});
+    if(state.backlog[task.id]){
+      state.backlog[task.id].preCompletionState=state.backlog[task.id].state;
+      state.backlog[task.id].state='completed';state.backlog[task.id].completedAt=now;
     }
-    if(state.backlog[task.id])state.backlog[task.id].state='completed';
+    resolveTaskAlerts(task.id,'done','Task marked Done and saved in History.');
     if(task.kind==='rescheduled'&&state.rescheduled[task.id])state.rescheduled[task.id].status='done';
-    toast(xpValue?`Task complete · +${xpValue} XP`:`Task marked Done · recorded in history`);
   }else if(status==='skipped'){
-    if(previous==='done'&&xpValue)state.xp=Math.max(0,Number(state.xp||0)-xpValue);
-    if(previous!=='skipped')logActivity('Skipped',task.title,task.date);
-    if(task.kind==='study'||task.kind==='rescheduled'||task.kind==='otherStudy'){
-      state.backlog[task.id]={...task,state:'open',skippedAt:now,decision:null};
-      alertUser('Study topic moved to backlog',`${task.title} · Decide whether to keep, reschedule, or shift the roadmap.`,{date:task.date,metaTaskId:task.id});
+    if(previous==='done'&&alreadyRewarded){
+      releasePlanDayReward(task,previousRecord,xpValue);
+      transferPlanDayBacklogResolution(task,saved.resolvedPlanDayBacklogs);
+    }
+    if(previous!=='skipped')logActivity('Skipped',task.title,task.date,{taskId:task.id,status:'skipped',subject:task.subject||null,planDay:task.planDay??null});
+    resolveTaskAlerts(task.id,'skipped','Task was explicitly marked Skip and moved to backlog.');
+    const planDayAlreadyDone=isCoreStudyTask(task)&&statusForPlanDay(task.subject,Number(task.planDay))==='done';
+    if((task.kind==='study'||task.kind==='rescheduled'||task.kind==='otherStudy')&&!planDayAlreadyDone){
+      state.backlog[task.id]={...task,state:'open',skippedAt:now,decision:null,sourceTaskId:task.sourceTaskId||task.id};
+      const backlogAlert=alertUser('Study topic moved to backlog',`${task.title} · This topic is genuinely skipped. You can undo Skip, put it in the next free slot, or open backlog.`,{date:task.date,metaTaskId:task.id,actionType:'backlog-created',backlogState:'open'});
+      state.backlog[task.id].alertId=backlogAlert.id;
+    }else if(planDayAlreadyDone&&state.backlog[task.id]){
+      state.backlog[task.id].state='completed';state.backlog[task.id].decision='plan-day-already-completed';
     }
     if(task.kind==='rescheduled'&&state.rescheduled[task.id])state.rescheduled[task.id].status='skipped';
-    toast('Task marked skipped · recorded in history');
   }else{
-    if(previous==='done'&&xpValue)state.xp=Math.max(0,Number(state.xp||0)-xpValue);
-    if(previous==='skipped'&&state.backlog[task.id]){state.backlog[task.id].state='reopened';state.backlog[task.id].decision='undo-skip';}
-    state.alerts.forEach(a=>{if(a.metaTaskId===task.id)a.read=true;});
+    if(previous==='done'&&alreadyRewarded){
+      releasePlanDayReward(task,previousRecord,xpValue);
+      transferPlanDayBacklogResolution(task,saved.resolvedPlanDayBacklogs);
+    }
+    if(previous==='skipped'){
+      delete state.backlog[task.id];
+      if(task.kind==='rescheduled'&&state.rescheduled[task.id])state.rescheduled[task.id].status='pending';
+      markBacklogAlerts(task.id,'restored-to-timetable','Skip was undone. This task is back in its original timetable slot.');
+    }else if(previous==='done'&&backlogBefore){
+      state.backlog[task.id]={...backlogBefore,state:backlogBefore.preCompletionState||'open'};
+      delete state.backlog[task.id].preCompletionState;
+    }
+    restorePlanDayBacklogs(task,saved.resolvedPlanDayBacklogs);
+    resolveTaskAlerts(task.id,previous==='skipped'?'restored-to-timetable':'reopened',previous==='skipped'?'Skip was undone; task is back in timetable.':'Done was undone; task is pending again.');
     if(task.kind==='rescheduled'&&state.rescheduled[task.id])state.rescheduled[task.id].status='pending';
-    logActivity('Status reset',`${task.title} · reopened`,task.date);
-    toast('Status reset · task reopened');
+    logActivity('Status reset',`${task.title} · reopened`,task.date,{taskId:task.id,status:'pending',previousStatus:previous,subject:task.subject||null,planDay:task.planDay??null});
   }
-  await persistNow();renderAll();
-  if(status==='skipped'&&(task.kind==='study'||task.kind==='rescheduled'||task.kind==='otherStudy'))showSkipDecision(task);
+
+  const savedToCloud=await persistNow();
+  if(!savedToCloud){state=before;renderAll();toast('Status / XP cloud mein save nahi hua. Previous data restore kar diya; dobara try karo.');return;}
+  renderAll();
+  if(status==='done'&&isCoreStudyTask(task)){
+    const chapter=getChapterProgress(task.subject,Number(task.planDay));
+    const chapterLabel=chapter.complete?' · CHAPTER COMPLETE':` · ${chapter.done}/${chapter.total} plan days done · ${chapter.remaining} left`;
+    toast(`Plan Day ${task.planDay} Done${chapterLabel}${shouldAward?` · +${xpValue} XP`:otherRewardOwner?' · Plan Day XP already awarded':''}`);
+  }else if(status==='done')toast(shouldAward?`Task complete · +${xpValue} XP`:'Task marked Done · recorded in history');
+  else if(status==='skipped')toast('Task marked skipped · recorded in history');
+  else toast(previous==='skipped'?'Skip undone · task restored to timetable, removed from backlog.':'Status reset · task reopened');
+  if(status==='skipped'&&(task.kind==='study'||task.kind==='rescheduled'||task.kind==='otherStudy')&&state.backlog[task.id]?.state==='open')showSkipDecision(task);
   else if(status==='skipped'&&task.kind==='tablaClass')showTablaMakeup(task);
+}
+function releasePlanDayReward(task,previousRecord,xpValue){
+  const value=Math.max(0,Number(previousRecord?.xpAwardedValue)||Number(xpValue)||0);
+  if(!value)return;
+  if(isCoreStudyTask(task)){
+    const others=getPlanDayTaskRecords(task.subject,task.planDay,task.id);
+    const existingOwner=others.find(taskHasPlanDayXP);
+    if(existingOwner){state.xp=Math.max(0,Number(state.xp||0)-value);return;}
+    const doneCopy=others.find(record=>record.status==='done');
+    if(doneCopy){setTaskRewardRecord(doneCopy,true,value);return;}
+  }
+  state.xp=Math.max(0,Number(state.xp||0)-value);
 }
 function showSkipDecision(task){
   const custom=task.kind==='otherStudy'||task.subject==='other';
   const actions=[
-    {label:'Keep in backlog',onClick:async()=>{state.backlog[task.id].decision='keep';await persistNow();closeModal();renderAll();}},
-    {label:'Move to next free slot',primary:true,onClick:async()=>{rescheduleBacklog(task);await persistNow();closeModal();renderAll();}}
+    {label:'Keep in backlog',onClick:async()=>{
+      const before=structuredCloneSafe(state),item=state.backlog[task.id];
+      if(!item){toast('Backlog item already resolved.');closeModal();renderAll();return;}
+      item.decision='keep';
+      if(!await persistOrRollback(before,'Backlog decision save nahi hua. Previous state restore kiya.'))return;
+      closeModal();renderAll();toast('Topic backlog mein safely saved hai.');
+    }},
+    {label:'Move to next free slot',primary:true,onClick:async()=>{
+      const before=structuredCloneSafe(state);
+      if(!rescheduleBacklog(task))return;
+      if(!await persistOrRollback(before,'Reschedule cloud mein save nahi hua. Previous state restore kiya.'))return;
+      closeModal();renderAll();toast('Topic next free slot par save ho gaya.');
+    }}
   ];
   if(!custom)actions.push({label:'Shift later roadmap topics',onClick:async()=>{
+    const before=structuredCloneSafe(state);
     const effectiveDate=getNextStudyDate(task.date),eventId=`shift_${Date.now()}_${Math.random().toString(36).slice(2,6)}`;
     state.shiftEvents.push({id:eventId,subject:task.subject,effectiveDate,fromDay:task.planDay,dayDelta:1,createdAt:Date.now(),source:'backlog-shift'});
-    state.backlog[task.id].state='shifted';state.backlog[task.id].decision='shift';
+    state.backlog[task.id].state='shifted';state.backlog[task.id].decision='shift';markBacklogAlerts(task.id,'shifted','Roadmap shift selected; this topic is no longer waiting for a backlog decision.');
     alertUser('Roadmap shifted',`${SUBJECTS[task.subject].name}: Day ${task.planDay} next study slot ${fmtDate(effectiveDate)} par repeat hoga; later topics one study day aage shift honge.`,{date:effectiveDate});
     logActivity('Roadmap shifted',`${task.title} · from ${fmtDate(effectiveDate)}`,task.date);
-    await persistNow();closeModal();renderAll();
+    if(!await persistOrRollback(before,'Roadmap shift save nahi hua. Previous state restore kiya.'))return;
+    closeModal();renderAll();toast('Roadmap shift saved.');
   }});
   showModal(custom?'Custom subject topic missed':'How should this missed topic be handled?',
     `<p><strong>${escapeHTML(task.title)}</strong></p><p>Ye task delete nahi hua. Iska detail backlog mein preserve hai.</p><div class="notice">${custom?'English / Physical Education ke custom topic ko next free slot par move kar sakte ho. Isse ACC / ECO / BST roadmap day count change nahi hoga.':'Original chapter detail backlog mein preserve rahega. Roadmap tabhi shift hoga jab tum woh option choose karoge.'}</div>`,actions);
@@ -803,13 +1116,27 @@ function slotIsFree(date,start,end){
   const events=[...routineTasks(date),...scheduledStudyTasks(date),...Object.values(state.busyBlocks).filter(x=>x.date===date),...Object.values(state.rescheduled).filter(x=>x.date===date&&x.status==='pending')];
   return !events.some(e=>e.kind!=='flex'&&e.start&&e.end&&a<minOf(e.end)&&b>minOf(e.start));
 }
-function rescheduleBacklog(task){const b=state.backlog[task.id];if(!b)return;const required=Math.max(20,Number(task.duration)||30);for(let i=1;i<=21;i++){const d=addDays(task.date,i),slot=getExtraCandidate(d,required);if(slot&&slotIsFree(d,slot.start,slot.end)){
-      const id=`catchup_${Date.now()}_${Math.random().toString(36).slice(2,5)}`;state.rescheduled[id]={...task,id,date:d,start:slot.start,end:slot.end,status:'pending',kind:'rescheduled',sourceTaskId:task.id};b.state='scheduled';b.decision='next-free-slot';b.rescheduledId=id;alertUser('Catch-up session scheduled',`${task.title} · ${fmtDate(d)} · ${fmtTime(slot.start)}–${fmtTime(slot.end)}`,{date:d});logActivity('Rescheduled',`${task.title} → ${fmtDate(d)} ${fmtTime(slot.start)}`,d);return;}}
-  toast('Agla free slot nahi mila. Backlog mein topic safe hai.');}
+function rescheduleBacklog(task){
+  const b=state.backlog[task.id];if(!b)return false;
+  const required=Math.max(20,Number(task.duration)||30);
+  for(let i=1;i<=21;i++){
+    const d=addDays(task.date,i),slot=getExtraCandidate(d,required);
+    if(slot&&slotIsFree(d,slot.start,slot.end)){
+      const id=`catchup_${Date.now()}_${Math.random().toString(36).slice(2,5)}`;
+      state.rescheduled[id]={...task,id,date:d,start:slot.start,end:slot.end,status:'pending',kind:'rescheduled',sourceTaskId:task.id};
+      b.state='scheduled';b.decision='next-free-slot';b.rescheduledId=id;
+      markBacklogAlerts(task.id,'rescheduled',`Catch-up session scheduled for ${fmtDate(d)} at ${fmtTime(slot.start)}–${fmtTime(slot.end)}. No backlog decision remains.`);
+      alertUser('Catch-up session scheduled',`${task.title} · ${fmtDate(d)} · ${fmtTime(slot.start)}–${fmtTime(slot.end)}`,{date:d});
+      logActivity('Rescheduled',`${task.title} → ${fmtDate(d)} ${fmtTime(slot.start)}`,d,{taskId:id,status:'pending'});
+      return true;
+    }
+  }
+  toast('Agla free slot nahi mila. Backlog mein topic safe hai.');return false;
+}
 function showTablaMakeup(task){showModal('Tabla class miss hui',`<p>${escapeHTML(task.date)} ki tabla class skipped mark hui.</p><p>Self-practice karni hai? Slot choose karo:</p>`,[
-  {label:'30 minutes practice',primary:true,onClick:async()=>{addTablaMakeup(task.date,30,task);await persistNow();closeModal();renderAll();}},
-  {label:'1 hour practice',onClick:async()=>{addTablaMakeup(task.date,60,task);await persistNow();closeModal();renderAll();}},
-  {label:'No make-up today',onClick:async()=>{alertUser('Tabla make-up skipped','Self-practice nahi add ki gayi.',{date:task.date});await persistNow();closeModal();renderAll();}}
+  {label:'30 minutes practice',primary:true,onClick:async()=>{const before=structuredCloneSafe(state);addTablaMakeup(task.date,30,task);if(!await persistOrRollback(before,'Tabla make-up save nahi hui. Previous state restore kiya.'))return;closeModal();renderAll();}},
+  {label:'1 hour practice',onClick:async()=>{const before=structuredCloneSafe(state);addTablaMakeup(task.date,60,task);if(!await persistOrRollback(before,'Tabla make-up save nahi hui. Previous state restore kiya.'))return;closeModal();renderAll();}},
+  {label:'No make-up today',onClick:async()=>{const before=structuredCloneSafe(state);alertUser('Tabla make-up skipped','Self-practice nahi add ki gayi.',{date:task.date});if(!await persistOrRollback(before,'Tabla decision save nahi hua. Previous state restore kiya.'))return;closeModal();renderAll();}}
 ]);}
 function addTablaMakeup(date,mins,sourceTask=null){let start=sourceTask?.start||getExtraCandidate(date)?.start||'14:00';let end=timeFromMin(minOf(start)+mins);const id=`${date}_tabla_makeup_${Date.now()}`;state.rescheduled[id]={id,date,start,end,title:`Tabla self-practice · ${mins} min`,detail:'Make-up practice placed inside the missed tabla-class window.',kind:'rescheduled',status:'pending',duration:mins,source:'tabla-makeup'};alertUser('Tabla self-practice added',`${mins} minute practice · ${fmtDate(date)} · ${fmtTime(start)}–${fmtTime(end)}`,{date});logActivity('Tabla practice added',`${mins} minutes`,date);}
 
@@ -838,13 +1165,35 @@ function fillSwapChapterOptions(subject,preferredPlanDay=null){
 }
 function fillSwapTopicOptions(subject,groupIndex,preferredPlanDay=null){
   const topic=$('swapPlanDay'),group=(CHAPTER_GROUPS[subject]||[])[Number(groupIndex)];if(!topic||!group)return;
-  const [from,to]=group;topic.innerHTML=Array.from({length:to-from+1},(_,i)=>from+i).map(day=>`<option value="${day}">Day ${day} · ${escapeHTML(ROADMAPS[subject]?.[String(day)]?.title||'Topic')}</option>`).join('');
+  const [from,to]=group;
+  topic.innerHTML=Array.from({length:to-from+1},(_,i)=>from+i).map(day=>{
+    const item=ROADMAPS[subject]?.[String(day)],status=statusForPlanDay(subject,day);
+    const stateLabel=status==='done'?' · Completed':status==='skipped'?' · Skipped / backlog':'';
+    return `<option value="${day}">Day ${day} · ${escapeHTML(item?.title||'Topic')}${stateLabel}</option>`;
+  }).join('');
   let chosen=Number(preferredPlanDay);
   if(!(chosen>=from&&chosen<=to))chosen=Array.from({length:to-from+1},(_,i)=>from+i).find(day=>statusForPlanDay(subject,day)!=='done')||from;
-  topic.value=String(chosen);
+  topic.value=String(chosen);renderSwapTopicDetail(subject,chosen);
+}
+function renderSwapTopicDetail(subject,day){
+  const el=$('swapExactTopicDetail');if(!el)return;
+  const item=ROADMAPS[subject]?.[String(day)];
+  el.innerHTML=item?`<strong>Exact topic · Day ${Number(day)} — ${escapeHTML(item.title)}</strong><p>${escapeHTML(item.detail||'No detailed subtopics saved for this roadmap day.')}</p>`:'<span class="muted">Select a chapter and exact topic to preview its complete subtopics.</span>';
 }
 function scheduleHasSameTopic(date,subject,planDay,excludeId){
   return scheduledStudyTasks(date).some(t=>t.id!==excludeId&&t.subject===subject&&Number(t.planDay)===Number(planDay));
+}
+function findPendingPlanDaySlot(subject,planDay,excludeTask){
+  // Locate the selected plan day in its original forward-looking timetable slot.
+  for(let offset=Math.max(0,dayDiff(state.startDate,today()));offset<220;offset++){
+    const date=addDays(state.startDate,offset);
+    const match=scheduledStudyTasks(date).find(t=>t.id!==excludeTask?.id&&t.subject===subject&&Number(t.planDay)===Number(planDay)&&t.kind==='study');
+    if(match&&match.status!=='done'&&match.status!=='skipped'&&!state.subjectChanges?.[subjectChangeSlotKey(match.date,match.slotIndex)])return match;
+  }
+  return null;
+}
+function assignmentFromTask(task){
+  return {subject:task.subject,planDay:task.planDay??null,chapterLabel:task.chapterLabel||getChapterGroup(task.subject,Number(task.planDay))[2],customSubjectName:task.customSubjectName||'',manualChapter:task.manualChapter||'',title:task.title,detail:task.detail||'',kind:task.kind||'study'};
 }
 function refreshSubjectChangeFields(task){
   const subject=$('swapSubject')?.value,core=subject!=='other';
@@ -858,7 +1207,9 @@ function refreshSubjectChangeFields(task){
       const before=getSubjectPlanFinish(task.subject),after=getSubjectPlanFinish(task.subject,{subject:task.subject,effectiveDate:next,dayDelta:1});
       if(before&&after&&before!==after)extension=` Projected ${SUBJECTS[task.subject].short} Day 50 date ${fmtDate(before)} se ${fmtDate(after)} ho sakti hai.`;
     }
-    $('swapPreview').textContent=`Replacement: ${SUBJECTS[subject].name} · ${group?.[2]||''} · Day ${day} — ${item?.title||''}. ${sameDay?'Same subject ka same Day aaj doosre slot mein bhi scheduled hai; duplicate slot auto-hide hoga.':'Selected subject ka aaj ka regular topic apne slot mein rahega; isliye aaj us subject ke 2 sessions ho sakte hain.'} ${next?`Replaced ${taskSubjectName(task)} topic next study day ${fmtDate(next)} par usi slot mein wapas aayega.`:'Current custom topic replace hoga.'}${extension} Core 50-day roadmap preserve rahega; zaroorat par finish date extend hogi.`;
+    renderSwapTopicDetail(subject,day);
+    const sameSubjectSwap=isCoreStudyTask(task)&&task.subject===subject&&Number(task.planDay)!==day;
+    $('swapPreview').textContent=`Replacement: ${SUBJECTS[subject].name} · ${group?.[2]||''} · Day ${day} — ${item?.title||''}. ${sameDay?'Same subject ka same Day aaj doosre slot mein bhi scheduled hai; duplicate slot auto-hide hoga.':sameSubjectSwap?'Same subject ka selected topic uske original timetable slot se swap hoga; current topic us original jagah par wapas jayega.':'Selected subject ka apna normal topic original schedule par rahega.'} ${next&&!sameSubjectSwap?`Replaced ${taskSubjectName(task)} topic next eligible study day ${fmtDate(next)} par usi slot mein wapas aayega.`:''}${extension} Core 50-day roadmap preserve rahega; projected finish date tabhi extend hogi jab actual topic delay hoga.`;
   }else if(subject==='other'){
     const otherName=$('swapOtherType')?.value==='english'?'English':'Physical Education';
     $('swapPreview').textContent=`Replacement: ${otherName} · chapter manually type hoga. ${isCoreStudyTask(task)?`Replaced ${taskSubjectName(task)} topic next eligible study day ${fmtDate(getNextStudyDate(task.date))} par usi timetable slot mein wapas aayega.`:'Current custom topic replace hoga.'} English / PE topic core 50-day roadmap ko consume nahi karega.`;
@@ -868,16 +1219,19 @@ function showSubjectChangeModal(task){
   if(!requireCloud())return;
   if(!task||!Number.isInteger(task.slotIndex)){toast('Is task ke liye fixed timetable slot nahi mila.');return;}
   if(task.status==='done'||task.status==='skipped'){toast('Done / Skipped task ko pehle Undo karo, phir subject change karo.');return;}
+  const activeChange=state.subjectChanges?.[subjectChangeSlotKey(task.date,task.slotIndex)];
+  if(activeChange?.id===task.id){toast('Is slot par pehle se subject change active hai. Notifications mein Undo / Disagree karke original timetable restore karo, phir naya chapter select karo.');return;}
   const defaultSubject=isCoreSubject(task.subject)?task.subject:'other',manual=task.manualChapter||'';
   showModal('Change this study slot',`
     <p>Ye timetable slot <strong>${escapeHTML(fmtDate(task.date,{weekday:'long',day:'numeric',month:'long'}))} · ${escapeHTML(fmtTime(task.start))}–${escapeHTML(fmtTime(task.end))}</strong> par rahega. Sirf subject / chapter badlega.</p>
     <div class="field"><label for="swapSubject">New subject</label><select id="swapSubject"><option value="acc">Accountancy</option><option value="bst">Business Studies</option><option value="eco">Economics</option><option value="other">Other</option></select></div>
-    <div id="swapCoreFields"><div class="field"><label for="swapChapter">Chapter / Unit</label><select id="swapChapter"></select></div><div class="field"><label for="swapPlanDay">Exact topic from that chapter</label><select id="swapPlanDay"></select></div></div>
+    <div id="swapCoreFields"><div class="field"><label for="swapChapter">Chapter / Unit</label><select id="swapChapter"></select></div><div class="field"><label for="swapPlanDay">Exact topic from that chapter</label><select id="swapPlanDay"></select></div><div id="swapExactTopicDetail" class="swap-exact-detail" aria-live="polite"></div></div>
     <div id="swapOtherFields" class="hidden"><div class="field"><label for="swapOtherType">Other subject</label><select id="swapOtherType"><option value="english">English</option><option value="pe">Physical Education</option></select></div><div class="field"><label for="swapOtherChapter">Chapter / topic name</label><input id="swapOtherChapter" placeholder="Type the chapter you are studying" value="${escapeHTML(manual)}"></div><div class="field"><label for="swapOtherDetail">What will you cover? (optional)</label><textarea id="swapOtherDetail" placeholder="Poem, prose, writing skills, PE unit / practical topic..."></textarea></div></div>
     <input id="swapTaskDate" type="hidden" value="${escapeHTML(task.date)}">
     <div class="subject-change-preview"><strong>Smart schedule preview</strong><p id="swapPreview">Checking the selected chapter and its effect on your schedule…</p></div>
-    <div class="notice">Rule: displaced core topic next eligible study day par same timetable slot mein repeat hoga. Saturday unset ho toh roadmap day count nahi hoga. Same subject + same plan day doosre slot mein ho toh duplicate auto-hide hoga.</div>`,[
+    <div class="notice">Rule: same subject ka different chapter choose karoge toh dono topics apni original roadmap positions swap karenge. Different subject choose karoge toh displaced core topic next eligible study day par same slot mein shift hoga. Saturday unset ho toh roadmap day count nahi hoga.</div>`,[
       {label:'Cancel',onClick:closeModal},
+      {label:'Mark full chapter completed',onClick:async()=>{try{const subject=$('swapSubject').value;if(subject==='other')throw new Error('English / PE ke liye pehle exact topic type karke us timetable task ko Done mark karo.');const group=(CHAPTER_GROUPS[subject]||[])[Number($('swapChapter').value)];if(!group)throw new Error('Chapter select karo.');const key=chapterCompletionKey(subject,group[0],group[1]);if(state.chapterCompletions?.[key]?.completedAt)throw new Error('Ye chapter already completed hai.');showModal('Confirm full chapter completion',`<p><strong>${escapeHTML(SUBJECTS[subject].name)} · ${escapeHTML(group[2])}</strong></p><p>Days ${group[0]}–${group[1]} ke saare roadmap topics completed mark honge. Is action se fake study minutes ya XP add nahi honge. Skipped backlog topics bhi resolved honge.</p>`,[{label:'Cancel',onClick:closeModal},{label:'Confirm full completion',primary:true,onClick:async()=>markChapterComplete(subject,group[0],group[1],group[2],today())}]);}catch(error){toast(error.message||'Chapter completion failed');}}},
       {label:'Apply subject change',primary:true,onClick:async()=>{try{const assignment=buildSubjectChangeAssignment();await applySubjectChangeToTask(task,assignment);}catch(error){toast(error.message||'Subject change failed');}}}
     ]);
   $('swapSubject').value=defaultSubject;$('swapOtherType').value=task.customSubjectName==='Physical Education'?'pe':'english';$('swapOtherChapter').value=manual;
@@ -885,57 +1239,110 @@ function showSubjectChangeModal(task){
   const refresh=()=>{const sub=$('swapSubject').value;if(sub==='other')refreshSubjectChangeFields(task);else{fillSwapChapterOptions(sub);refreshSubjectChangeFields(task);}};
   $('swapSubject').onchange=refresh;
   $('swapChapter').onchange=()=>{fillSwapTopicOptions($('swapSubject').value,Number($('swapChapter').value));refreshSubjectChangeFields(task);};
-  $('swapPlanDay').onchange=()=>refreshSubjectChangeFields(task);$('swapOtherType').onchange=()=>refreshSubjectChangeFields(task);$('swapOtherChapter').oninput=()=>refreshSubjectChangeFields(task);
+  $('swapPlanDay').onchange=()=>{renderSwapTopicDetail($('swapSubject').value,Number($('swapPlanDay').value));refreshSubjectChangeFields(task);};$('swapOtherType').onchange=()=>refreshSubjectChangeFields(task);$('swapOtherChapter').oninput=()=>refreshSubjectChangeFields(task);
   refreshSubjectChangeFields(task);
 }
 async function applySubjectChangeToTask(task,assignment){
+  if(!requireCloud())return false;
+  const before=structuredCloneSafe(state);
+  try{return await applySubjectChangeToTaskInternal(task,assignment);}
+  catch(error){state=before;renderAll();throw error;}
+}
+async function applySubjectChangeToTaskInternal(task,assignment){
   if(!requireCloud())return false;
   if(!task||!Number.isInteger(task.slotIndex))throw new Error('Timetable slot missing hai.');
   const slotKey=subjectChangeSlotKey(task.date,task.slotIndex),previousChange=state.subjectChanges?.[slotKey]||null;
   if(isCoreSubject(task.subject)&&assignment.subject===task.subject&&Number(task.planDay)===Number(assignment.planDay))throw new Error('Ye exact subject aur topic already isi slot mein assigned hai.');
   const changeId=`chg_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,taskId=`${changeId}_topic`;
-  // Evaluate duplicates against the timetable BEFORE writing the new override.
   const duplicate=isCoreSubject(assignment.subject)&&scheduleHasSameTopic(task.date,assignment.subject,assignment.planDay,task.id);
-  let shiftEventId=null,nextStudyDate=null,displacedBacklogId=null;
-  if(isCoreStudyTask(task)){
+  let shiftEventId=null,nextStudyDate=null,displacedBacklogId=null,returnSlotKey=null,returnTaskId=null,swapOrigin=null;
+
+  const sameSubjectSwap=isCoreStudyTask(task)&&isCoreSubject(assignment.subject)&&task.subject===assignment.subject&&Number(task.planDay)!==Number(assignment.planDay)&&!previousChange;
+  if(sameSubjectSwap){
+    swapOrigin=findPendingPlanDaySlot(assignment.subject,assignment.planDay,task);
+    if(swapOrigin){
+      returnSlotKey=subjectChangeSlotKey(swapOrigin.date,swapOrigin.slotIndex);
+      returnTaskId=`${changeId}_return`;
+    }
+  }
+
+  if(isCoreStudyTask(task)&&!swapOrigin){
     nextStudyDate=getNextStudyDate(task.date);shiftEventId=`${changeId}_shift`;
     state.shiftEvents.push({id:shiftEventId,subject:task.subject,effectiveDate:nextStudyDate,fromDay:task.planDay,dayDelta:1,createdAt:Date.now(),source:'subject-change'});
   }else if(task.kind==='otherStudy'){
-    // A manually typed English / PE topic must never disappear when its slot is replaced.
     displacedBacklogId=`displaced_${changeId}`;
     state.backlog[displacedBacklogId]={...structuredCloneSafe(task),id:displacedBacklogId,sourceTaskId:task.id,state:'open',decision:'displaced-by-subject-change',date:task.date};
   }
+
   const duration=Math.max(0,minOf(task.end)-minOf(task.start));
   const record={id:taskId,changeId,slotKey,date:task.date,slotIndex:task.slotIndex,start:task.start,end:task.end,duration,
     subject:assignment.subject,planDay:assignment.planDay??null,chapterLabel:assignment.chapterLabel||'',customSubjectName:assignment.customSubjectName||'',manualChapter:assignment.manualChapter||'',
     title:assignment.title,detail:assignment.detail||'',kind:assignment.kind||'study',source:'subject-change',originalTaskTitle:task.title,originalSubject:task.subject,originalPlanDay:task.planDay??null,
-    nextStudyDate,shiftEventId,displacedBacklogId,previousChange:previousChange?structuredCloneSafe(previousChange):null,assignment:structuredCloneSafe(assignment),decision:'pending',createdAt:Date.now(),status:'pending'};
+    nextStudyDate,shiftEventId,displacedBacklogId,returnSlotKey,returnTaskId,previousChange:previousChange?structuredCloneSafe(previousChange):null,assignment:structuredCloneSafe(assignment),decision:'pending',status:'pending',createdAt:Date.now()};
   state.subjectChanges[slotKey]=record;
+
+  if(isCoreStudyTask(task)){
+    const oldBacklog=state.backlog?.[task.id];
+    if(oldBacklog&&oldBacklog.state==='open'){
+      oldBacklog.state='auto-rescheduled';oldBacklog.decision='subject-change-auto-shift';
+      oldBacklog.rescheduledByChangeId=changeId;oldBacklog.resolvedAt=Date.now();
+    }
+    const destination=swapOrigin?`its original slot on ${fmtDate(swapOrigin.date)}`:`the next eligible study day ${fmtDate(nextStudyDate)}`;
+    resolveTaskAlerts(task.id,'auto-rescheduled',`This roadmap topic is already automatically placed back into ${destination}. It is NOT backlog; do not mark Done / Skip again.`);
+    (state.alerts||[]).forEach(a=>{if(a.metaTaskId===task.id&&a.resolved==='auto-rescheduled')a.autoShiftChangeId=changeId;});
+    markBacklogAlerts(task.id,'auto-rescheduled',`Subject change automatically placed this topic back into ${destination}. No backlog action is needed.`);
+    // Remove any stale pending status snapshot for the displaced old task. It will regenerate from the roadmap.
+    if(state.tasks[task.id]?.status==='pending')delete state.tasks[task.id];
+  }else if(task.kind==='otherStudy'){
+    resolveTaskAlerts(task.id,'moved-to-backlog','This manually entered English / PE topic was preserved as a genuine custom backlog item because it has no automatic 50-day roadmap.');
+    if(state.tasks[task.id]?.status==='pending')delete state.tasks[task.id];
+  }
+
+  if(swapOrigin&&returnSlotKey){
+    const originalAssignment=assignmentFromTask(task);
+    const returnRecord={id:returnTaskId,changeId,slotKey:returnSlotKey,date:swapOrigin.date,slotIndex:swapOrigin.slotIndex,start:swapOrigin.start,end:swapOrigin.end,
+      duration:Math.max(0,minOf(swapOrigin.end)-minOf(swapOrigin.start)),subject:originalAssignment.subject,planDay:originalAssignment.planDay,chapterLabel:originalAssignment.chapterLabel,
+      customSubjectName:'',manualChapter:'',title:originalAssignment.title,detail:originalAssignment.detail,kind:'study',source:'subject-swap-return',
+      originalTaskTitle:swapOrigin.title,originalSubject:swapOrigin.subject,originalPlanDay:swapOrigin.planDay,assignment:originalAssignment,
+      pairedWith:slotKey,decision:'pending',status:'pending',createdAt:Date.now()};
+    state.subjectChanges[returnSlotKey]=returnRecord;
+  }
+
   const details=[`Replaced: ${task.title}`,`Now scheduled: ${assignment.title}`,`Time kept: ${fmtTime(task.start)}–${fmtTime(task.end)}`];
-  if(nextStudyDate)details.push(`Displaced topic next eligible study day ${fmtDate(nextStudyDate)} par same slot mein wapas aayega.`);
+  if(swapOrigin)details.push(`${assignment.title} apni original date ${fmtDate(swapOrigin.date)} se yahan aaya; ${task.title} usi original slot par wapas bhej diya gaya. Dono roadmap topics ki order/position preserve hai.`);
+  else if(nextStudyDate)details.push(`Displaced topic next eligible study day ${fmtDate(nextStudyDate)} par same slot mein wapas aayega.`);
   if(displacedBacklogId)details.push('Previous manually typed topic delete nahi hua; Backlog mein preserve hai.');
   if(duplicate)details.push('Selected subject ka same Plan Day aaj doosre slot mein tha; duplicate auto-hide hoga.');
-  else if(isCoreSubject(assignment.subject))details.push('Selected subject ka regular topic aaj apne original slot mein rahega; aaj us subject ke 2 blocks ho sakte hain.');
-  if(isCoreStudyTask(task)){const finish=getSubjectPlanFinish(task.subject);details.push(`Projected ${SUBJECTS[task.subject].short} plan finish: ${finish?fmtDate(finish):'50-day target not currently estimable'}.`);}
-  alertUser('Subject change applied · review decision',details.join(' '),{date:task.date,actionType:'subject-change',changeId,slotKey});
-  logActivity('Subject changed',`${task.title} → ${assignment.title}${nextStudyDate?` · displaced topic resumes ${fmtDate(nextStudyDate)}`:''}`,task.date);
-  await persistNow();closeModal();renderAll();toast('Subject changed · notification mein Agree / Disagree controls available hain.');return true;
+  if(isCoreStudyTask(task)&&!swapOrigin){const finish=getSubjectPlanFinish(task.subject);details.push(`Projected ${SUBJECTS[task.subject].short} plan finish: ${finish?fmtDate(finish):'50-day target not currently estimable'}.`);}
+  details.push(swapOrigin?'No backlog action needed: the displaced roadmap topic is already back in its original slot.':nextStudyDate?'No backlog action needed: the displaced roadmap topic is automatically shifted to the next eligible study day.':task.kind==='otherStudy'?'The previous manually entered English / PE topic is preserved as a custom backlog item.':'The displaced topic is preserved safely.');
+  alertUser('Subject change applied · auto-rescheduled',details.join(' '),{date:task.date,actionType:'subject-change',changeId,slotKey,read:false,resolved:'auto-applied'});
+  logActivity(swapOrigin?'Chapter topic swapped':'Subject changed',`${task.title} → ${assignment.title}${swapOrigin?` · ${task.title} returned to ${fmtDate(swapOrigin.date)}`:nextStudyDate?` · displaced topic resumes ${fmtDate(nextStudyDate)}`:''}`,task.date,{taskId, status:'pending'});
+  if(swapOrigin)logActivity('Original chapter topic restored',`${task.title} placed back in its original ${fmtDate(swapOrigin.date)} slot`,swapOrigin.date);
+  const saved=await persistNow();
+  if(!saved)throw new Error('Subject change Realtime Database mein save nahi hua. Original timetable restore kiya.');
+  closeModal();renderAll();toast(swapOrigin?'Chapter topic swapped · original roadmap order preserved.':'Subject changed · displaced topic automatically rescheduled.');return true;
 }
 function findSubjectChange(changeId){for(const [slotKey,record] of Object.entries(state.subjectChanges||{}))if(record?.changeId===changeId)return {slotKey,record};return null;}
 async function undoSubjectChange(changeId){
   if(!requireCloud())return;const found=findSubjectChange(changeId);if(!found){toast('Ye subject change ab active nahi hai.');return;}
   const {slotKey,record}=found,taskStatus=state.tasks[record.id]?.status;
   if(taskStatus==='done'||taskStatus==='skipped'){toast('Pehle changed topic ka Done / Skip status Undo karo.');return;}
+  const before=structuredCloneSafe(state);
   if(record.shiftEventId)state.shiftEvents=state.shiftEvents.filter(x=>x.id!==record.shiftEventId);
   if(record.displacedBacklogId)delete state.backlog[record.displacedBacklogId];
+  if(record.returnSlotKey){const paired=state.subjectChanges[record.returnSlotKey];if(paired?.changeId===changeId){if(paired.status==='done'||paired.status==='skipped'){toast('Paired original topic ka status pehle Undo karo.');return;}delete state.subjectChanges[record.returnSlotKey];delete state.tasks[paired.id];}}
   if(record.previousChange)state.subjectChanges[slotKey]=record.previousChange;else delete state.subjectChanges[slotKey];
-  delete state.tasks[record.id];const alert=state.alerts.find(a=>a.changeId===changeId);if(alert){alert.read=true;alert.resolved='disagreed';}
+  delete state.tasks[record.id];const alert=state.alerts.find(a=>a.changeId===changeId);if(alert){alert.read=true;alert.resolved='disagreed';alert.resolvedAt=Date.now();}
+  (state.alerts||[]).forEach(a=>{if(a.autoShiftChangeId===changeId){a.read=true;a.resolved='restored-to-timetable';a.resolvedAt=Date.now();a.message=`${a.message||''} The subject change was undone; the original topic is restored to its original timetable slot.`.trim();}});
   logActivity('Subject change disagreed / reverted',`${record.title} · original slot restored`,record.date);
-  await persistNow();renderAll();toast('Subject change reverted. Original timetable restored.');
+  const saved=await persistNow();
+  if(!saved){state=before;renderAll();toast('Subject change undo save nahi hua. Original state restore kiya.');return false;}
+  renderAll();toast('Subject change reverted. Original timetable restored.');return true;
 }
 function showMoveSubjectChangeModal(changeId){
   const found=findSubjectChange(changeId);if(!found){toast('Subject change active nahi hai.');return;}const {record}=found;
   if(record.previousChange){toast('Is slot par multiple changes hain. Date move karne se pehle latest change Disagree karke chain simplify karo.');return;}
+  if(record.returnSlotKey){toast('Ye same-subject chapter swap pair hai. Dono original positions ko safe rakhne ke liye pehle Disagree karo, phir desired date par subject change dobara apply karo.');return;}
   const saved=state.tasks[record.id];if(saved?.status==='done'||saved?.status==='skipped'){toast('Done / Skipped topic ki date move karne se pehle status Undo karo.');return;}
   const minDate=today();
   showModal('Move this topic to another date',`<p><strong>${escapeHTML(record.title)}</strong></p><p>Same weekly timetable position (slot ${record.slotIndex+1}) rakhi jayegi. Us date ke actual school / holiday timings automatically apply honge.</p><div class="field"><label for="changeNewDate">New date (aage ya peeche)</label><input type="date" id="changeNewDate" min="${minDate}" value="${record.date<minDate?minDate:record.date}"></div><div class="notice">Chosen date par Saturday mode select na hua ho toh pehle timetable mein School day / Holiday choose karo. Past dates par pending task shift nahi hoga.</div>`,[
@@ -943,6 +1350,12 @@ function showMoveSubjectChangeModal(changeId){
   ]);
 }
 async function moveSubjectChangeDate(changeId,newDate){
+  if(!requireCloud())return;
+  const before=structuredCloneSafe(state);
+  try{return await moveSubjectChangeDateInternal(changeId,newDate);}
+  catch(error){state=before;renderAll();throw error;}
+}
+async function moveSubjectChangeDateInternal(changeId,newDate){
   if(!requireCloud())return;const found=findSubjectChange(changeId);if(!found)throw new Error('Subject change active nahi hai.');
   const {slotKey,record}=found;if(record.previousChange)throw new Error('Multiple changes in this slot hain. Pehle latest change Disagree karo.');
   if(!newDate||newDate<today())throw new Error('Aaj ya future date select karo.');if(newDate===record.date){toast('Topic already isi date par hai.');return;}
@@ -962,45 +1375,149 @@ async function moveSubjectChangeDate(changeId,newDate){
 async function handleAlertAction(alertId,action){
   const alert=state.alerts.find(a=>a.id===alertId);if(!alert)return;
   if(action==='review-backlog'){showView('backlog');return;}
+  if(action==='undo-skip'||action==='reschedule-backlog'){
+    if(!requireCloud())return;
+    const taskId=alert.metaTaskId,task=taskId?findTaskById(taskId,alert.date):null,b=taskId?state.backlog[taskId]:null;
+    if(!task||!b||b.state!=='open'){
+      const before=structuredCloneSafe(state);alert.read=true;alert.resolved='already-resolved';
+      if(!await persistOrRollback(before,'Alert update save nahi hua. Previous state restore kiya.'))return;
+      renderAll();toast('Ye topic ab open backlog mein nahi hai.');return;
+    }
+    if(action==='undo-skip'){
+      if((state.tasks[taskId]?.status||task.status)!=='skipped'){toast('Is topic ka Skip state active nahi hai.');return;}
+      await changeTaskStatus(task,'reset');return;
+    }
+    const before=structuredCloneSafe(state),ok=rescheduleBacklog(b);
+    if(ok){if(!await persistOrRollback(before,'Backlog reschedule save nahi hua. Previous state restore kiya.'))return;renderAll();}return;
+  }
   if(action==='task-done'||action==='task-skip'){
-    const task=allTasksForDate(alert.date||today()).find(t=>t.id===alert.metaTaskId)||findTaskById(alert.metaTaskId,alert.date);
-    if(!task){toast('Task ab current schedule mein nahi mila.');return;}
-    alert.read=true;alert.resolved=action==='task-done'?'done':'skipped';
+    const task=allTasksForDate(alert.date||today()).find(t=>t.id===alert.metaTaskId&&t.status==='pending');
+    if(!task){const before=structuredCloneSafe(state);alert.read=true;alert.resolved='auto-rescheduled';alert.resolvedAt=Date.now();alert.message=`${alert.message||''} This task is no longer in this timetable slot; it has been moved / replaced, so no Done or Skip action is required.`;if(!await persistOrRollback(before,'Alert update save nahi hua. Previous state restore kiya.'))return;renderAll();return;}
     await changeTaskStatus(task,action==='task-done'?'done':'skipped');return;
   }
-  if(action==='agree'){
-    if(!requireCloud())return;const found=findSubjectChange(alert.changeId);if(found)found.record.decision='agreed';
-    alert.read=true;alert.resolved='agreed';logActivity('Subject change agreed',alert.message,alert.date||today());
-    await persistNow();renderAll();toast('Agreed · current timetable update confirmed.');return;
-  }
   if(action==='disagree'){await undoSubjectChange(alert.changeId);return;}
+  if(action==='undo-chapter'){await undoChapterCompletion(alert.chapterKey);return;}
   if(action==='move'){showMoveSubjectChangeModal(alert.changeId);return;}
 }
-
 function modeButtonsHTML(){return '';}
-async function setDayMode(date,mode){if(!requireCloud())return;if(parseDate(date).getDay()===0&&mode!=='holiday'){toast('Sunday compulsory holiday hai.');return;}state.dayModes[date]={mode,updatedAt:Date.now()};logActivity('Day mode',`${fmtDate(date)} · ${modeLabel(mode)}`,date);alertUser('Day routine updated',`${fmtDate(date)} ko ${modeLabel(mode)} set kiya gaya. Tabla class apne usual day/time par rahegi.`,{date});await persistNow();renderAll();}
+async function setDayMode(date,mode){if(!requireCloud())return;if(parseDate(date).getDay()===0&&mode!=='holiday'){toast('Sunday compulsory holiday hai.');return;}const before=structuredCloneSafe(state);state.dayModes[date]={mode,updatedAt:Date.now()};logActivity('Day mode',`${fmtDate(date)} · ${modeLabel(mode)}`,date);alertUser('Day routine updated',`${fmtDate(date)} ko ${modeLabel(mode)} set kiya gaya. Tabla class apne usual day/time par rahegi.`,{date});if(!await persistOrRollback(before,'Day mode save nahi hua. Previous schedule restore kiya.'))return;renderAll();}
 function modeButtonMarkup(date){const mode=getMode(date);return `<div class="mode-row"><button class="button ${mode==='school'?'active':''}" data-mode="school" data-mode-date="${date}">School day</button><button class="button ${mode==='holiday'?'active':''}" data-mode="holiday" data-mode-date="${date}">Holiday</button><button class="button ${mode==='missed'?'active':''}" data-mode="missed" data-mode-date="${date}">Missed school</button></div>`;}
 
 function showBusyModal(date=today()){
   showModal('Add a busy block',`<p>Busy time add karne se pehle affected study slots detect honge. Aage ka plan bina tumhari choice ke change nahi hoga.</p><div class="form-grid"><div class="field"><label>Reason / task name</label><input id="busyName" placeholder="e.g. Family work"></div><div class="field"><label>Date</label><input id="busyDate" type="date" value="${date}"></div><div class="field"><label>From</label><input id="busyStart" type="time" value="10:00"></div><div class="field"><label>Until</label><input id="busyEnd" type="time" value="13:00"></div></div><div class="field"><label>Extra note (optional)</label><input id="busyReason" placeholder="Any context"></div>`,[
-    {label:'Save busy block',primary:true,onClick:async()=>{const name=$('busyName').value.trim()||'Busy';const d=$('busyDate').value,s=$('busyStart').value,e=$('busyEnd').value;if(!d||!s||!e||minOf(e)<=minOf(s)){toast('Valid date aur end time select karo.');return;}const id=`busy_${Date.now()}`;state.busyBlocks[id]={id,date:d,start:s,end:e,name,reason:$('busyReason').value.trim(),createdAt:Date.now()};logActivity('Busy block added',`${name} · ${fmtTime(s)}–${fmtTime(e)}`,d);const affected=allTasksForDate(d).filter(t=>['study','otherStudy'].includes(t.kind)&&t.start&&minOf(t.start)<minOf(e)&&minOf(t.end)>minOf(s));await persistNow();closeModal();renderAll();if(affected.length)showBusyImpact(affected,`${name} overlaps ${affected.length} study task(s).`);else toast('Busy block saved. No study overlap detected.');}}
+    {label:'Save busy block',primary:true,onClick:async()=>{const name=$('busyName').value.trim()||'Busy';const d=$('busyDate').value,s=$('busyStart').value,e=$('busyEnd').value;if(!d||!s||!e||minOf(e)<=minOf(s)){toast('Valid date aur end time select karo.');return;}const before=structuredCloneSafe(state),id=`busy_${Date.now()}`;state.busyBlocks[id]={id,date:d,start:s,end:e,name,reason:$('busyReason').value.trim(),createdAt:Date.now()};logActivity('Busy block added',`${name} · ${fmtTime(s)}–${fmtTime(e)}`,d);const affected=allTasksForDate(d).filter(t=>['study','otherStudy'].includes(t.kind)&&t.start&&minOf(t.start)<minOf(e)&&minOf(t.end)>minOf(s));if(!await persistOrRollback(before,'Busy block save nahi hua. Previous state restore kiya.'))return;closeModal();renderAll();if(affected.length)showBusyImpact(affected,`${name} overlaps ${affected.length} study task(s).`);else toast('Busy block saved. No study overlap detected.');}}
   ]);
 }
 function showBusyImpact(affected,intro){
   const subjects=[...new Set(affected.map(t=>t.subject).filter(Boolean))];
   showModal('Busy block affects your plan',`<p>${escapeHTML(intro)}</p><div class="notice red">${affected.map(t=>`• ${escapeHTML(t.title)} · ${escapeHTML(fmtTime(t.start))}–${escapeHTML(fmtTime(t.end))}`).join('<br>')}</div><p>Original roadmap ko change karna hai ya sirf affected tasks move karne hain?</p>`,[
-    {label:'Keep original plan',primary:true,onClick:async()=>{logActivity('Busy overlap decision','Kept original schedule');await persistNow();closeModal();}},
-    {label:'Move affected tasks to next free slot',onClick:async()=>{affected.forEach(t=>{state.backlog[t.id]={...t,state:'open',decision:'busy-overlap'};rescheduleBacklog(t);});await persistNow();closeModal();renderAll();}},
-    {label:'Shift affected subject roadmaps',onClick:async()=>{subjects.forEach(sub=>state.shiftEvents.push({subject:sub,effectiveDate:addDays(affected[0].date,1),fromDay:affected.find(t=>t.subject===sub)?.planDay||null,createdAt:Date.now()}));affected.forEach(t=>{state.backlog[t.id]={...t,state:'shifted',decision:'busy-shift'};});await persistNow();closeModal();renderAll();}}
+    {label:'Keep original plan',primary:true,onClick:async()=>{const before=structuredCloneSafe(state);logActivity('Busy overlap decision','Kept original schedule');if(!await persistOrRollback(before,'Busy decision save nahi hua. Previous state restore kiya.'))return;closeModal();}},
+    {label:'Move affected tasks to next free slot',onClick:async()=>{const before=structuredCloneSafe(state);affected.forEach(t=>{state.backlog[t.id]={...t,state:'open',decision:'busy-overlap'};rescheduleBacklog(t);});if(!await persistOrRollback(before,'Busy reschedule save nahi hua. Previous state restore kiya.'))return;closeModal();renderAll();}},
+    {label:'Shift affected subject roadmaps',onClick:async()=>{const before=structuredCloneSafe(state);subjects.forEach(sub=>state.shiftEvents.push({subject:sub,effectiveDate:addDays(affected[0].date,1),fromDay:affected.find(t=>t.subject===sub)?.planDay||null,createdAt:Date.now()}));affected.forEach(t=>{state.backlog[t.id]={...t,state:'shifted',decision:'busy-shift'};});if(!await persistOrRollback(before,'Busy shift save nahi hua. Previous state restore kiya.'))return;closeModal();renderAll();}}
   ]);
 }
-function toggleBusyTimer(){if(!requireCloud())return;if(!state.busyTimer){showModal('Start open-ended busy timer',`<p>Timer abhi se chalega. Stop karne par exact elapsed time aur beech mein affected study sessions calculate honge.</p><div class="field"><label>What are you busy with?</label><input id="timerName" placeholder="e.g. Unexpected work"></div>`,[
-      {label:'Start timer now',primary:true,onClick:async()=>{state.busyTimer={name:$('timerName').value.trim()||'Busy task',startAt:Date.now(),startDate:today()};logActivity('Busy timer started',state.busyTimer.name);alertUser('Busy timer started',`${state.busyTimer.name} · ${fmtTime(new Date().toTimeString().slice(0,5))}`,{date:today()});await persistNow();closeModal();renderAll();}}
-    ]);}
-  else stopBusyTimer();
+function formatRunningTimer(ms){
+  const totalSeconds=Math.max(0,Math.floor(ms/1000));
+  const hours=Math.floor(totalSeconds/3600),minutes=Math.floor((totalSeconds%3600)/60),seconds=totalSeconds%60;
+  if(hours)return `${hours}h ${minutes}m`;
+  if(minutes)return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
 }
-function stopBusyTimer(){if(!requireCloud()||!state.busyTimer)return;const timer=state.busyTimer,endAt=Date.now(),elapsed=Math.max(1,Math.round((endAt-timer.startAt)/60000));const affected=[];let d=timer.startDate;for(let i=0;i<=Math.min(30,dayDiff(timer.startDate,today()));i++,d=addDays(d,1)){allTasksForDate(d).forEach(t=>{if(!t.start||!t.end||!['study','otherStudy'].includes(t.kind)||t.status!=='pending')return;const a=dateTimeMs(d,t.start),b=dateTimeMs(d,t.end);if(a<endAt&&b>timer.startAt)affected.push(t);});}
-  const endDate=today(),endTime=new Date().toTimeString().slice(0,5);state.busyBlocks[`timer_${timer.startAt}`]={id:`timer_${timer.startAt}`,date:timer.startDate,start:new Date(timer.startAt).toTimeString().slice(0,5),end:timer.startDate===endDate?endTime:'23:59',name:timer.name,reason:`Open timer · ${elapsed} minutes`};state.busyTimer=null;logActivity('Busy timer stopped',`${timer.name} · ${elapsed} minutes`);alertUser('Busy timer stopped',`${timer.name} · ${elapsed} minutes. ${affected.length} study task(s) checked.`,{date:endDate});persistNow().then(()=>{renderAll();if(affected.length)showBusyImpact(affected,`Busy timer ${elapsed} minutes chala. Neeche affected topics hain.`);else showModal('Busy timer complete',`<p>${escapeHTML(timer.name)} · <strong>${elapsed} minutes</strong></p><p>Koi pending study session overlap detect nahi hua.</p>`,[{label:'Done',primary:true,onClick:closeModal}]);});}
+function renderBusyTimerButtons(){
+  const active=!!state.busyTimer;
+  const elapsed=active?formatRunningTimer(Date.now()-Number(state.busyTimer.startAt||Date.now())):'';
+  const label=active?`Stop open-ended timer · ${elapsed} running`:'Start open-ended busy timer';
+  ['busyTimerBtn','scheduleStartTimer'].forEach(id=>{
+    const button=$(id);if(!button)return;
+    button.textContent=label;
+    button.title=active?`One shared timer is running: ${state.busyTimer.name||'Busy task'} · click to stop and save`:'Start one open-ended timer shared by Today and Timetable';
+    button.setAttribute('aria-label',label);
+    button.classList.toggle('danger',active);
+  });
+}
+function buildBusyTimerSegments(timer,endAt,elapsedMinutes){
+  const startAt=Number(timer.startAt),startDate=localDateKey(new Date(startAt)),endDate=localDateKey(new Date(endAt));
+  const days=dayDiff(startDate,endDate);
+  if(days<0||days>366)throw Object.assign(new Error('Busy timer duration is outside the supported 366-day range. Stop and review the device clock.'),{code:'busy-timer/invalid-range'});
+  const timerId=timer.id||`busy_timer_${startAt}`;
+  const segments=[];
+  for(let i=0;i<=days;i++){
+    const date=addDays(startDate,i);
+    const dayStart=dateTimeMs(date,'00:00'),nextDayStart=dateTimeMs(date,'24:00');
+    const segmentStart=Math.max(startAt,dayStart),segmentEnd=Math.min(endAt,nextDayStart);
+    if(segmentEnd<=segmentStart)continue;
+    const start=new Date(segmentStart).toTimeString().slice(0,5);
+    const end=segmentEnd>=nextDayStart?'24:00':new Date(segmentEnd).toTimeString().slice(0,5);
+    const id=`${timerId}_${date}`;
+    const segment={id,timerId,date,start,end,name:timer.name||'Busy task',reason:`Open-ended timer · total ${elapsedMinutes} min · segment ${i+1}/${days+1}`,createdAt:endAt,elapsedMinutes:Math.max(0,Math.round((segmentEnd-segmentStart)/60000)),source:'open-ended-timer'};
+    state.busyBlocks[id]=segment;
+    segments.push(segment);
+  }
+  return segments;
+}
+function findBusyTimerAffectedTasks(timer,endAt){
+  const startAt=Number(timer.startAt),startDate=localDateKey(new Date(startAt)),endDate=localDateKey(new Date(endAt));
+  const days=Math.min(366,Math.max(0,dayDiff(startDate,endDate)));
+  const affected=[],seen=new Set();
+  for(let i=0;i<=days;i++){
+    const date=addDays(startDate,i);
+    allTasksForDate(date).forEach(task=>{
+      if(!task.start||!task.end||!['study','otherStudy','rescheduled'].includes(task.kind)||task.status!=='pending'||seen.has(task.id))return;
+      const taskStart=dateTimeMs(date,task.start),taskEnd=dateTimeMs(date,task.end);
+      if(taskStart<endAt&&taskEnd>startAt){seen.add(task.id);affected.push({...task,date});}
+    });
+  }
+  return affected;
+}
+function toggleBusyTimer(){
+  if(!requireCloud())return;
+  if(busyTimerActionInProgress){toast('Busy timer action already being saved.');return;}
+  if(state.busyTimer){stopBusyTimer();return;}
+  showModal('Start open-ended busy timer',`<p>Timer abhi se start hoga aur fixed duration nahi hogi. Refresh ya browser reopen karne par bhi same timer Firebase se continue hoga. Stop karne par elapsed time aur affected study blocks isi planner record mein save honge.</p><div class="field"><label>What are you busy with?</label><input id="timerName" placeholder="e.g. Unexpected work"></div>`,[
+    {label:'Start timer now',primary:true,onClick:async()=>{
+      if(busyTimerActionInProgress)return;
+      busyTimerActionInProgress=true;
+      const before=structuredCloneSafe(state),startedAt=Date.now(),name=$('timerName').value.trim()||'Busy task';
+      try{
+        state.busyTimer={id:`busy_timer_${startedAt}`,name,startAt:startedAt,startDate:localDateKey(new Date(startedAt)),status:'running'};
+        logActivity('Busy timer started',name,today(),{busyTimerId:state.busyTimer.id});
+        alertUser('Busy timer started',`${name} · ${fmtTime(new Date(startedAt).toTimeString().slice(0,5))}`,{date:today(),actionType:'busy-timer-started',busyTimerId:state.busyTimer.id});
+        const saved=await persistNow();
+        if(!saved){state=before;renderAll();toast('Timer start Firebase mein save nahi hua. Timer start nahi kiya gaya; connection retry karo.');return;}
+        closeModal();renderAll();toast('Open-ended timer started and saved to your single planner record.');
+      }catch(error){state=before;renderAll();console.error('Busy timer start failed',error);toast(error.message||'Busy timer start nahi ho paya.');}
+      finally{busyTimerActionInProgress=false;renderBusyTimerButtons();}
+    }}
+  ]);
+}
+async function stopBusyTimer(){
+  if(!requireCloud()||!state.busyTimer||busyTimerActionInProgress)return;
+  busyTimerActionInProgress=true;
+  const before=structuredCloneSafe(state),timer=structuredCloneSafe(state.busyTimer);
+  try{
+    const startAt=Number(timer.startAt),endAt=Math.max(Date.now(),startAt+1000);
+    if(!Number.isFinite(startAt)||startAt<=0)throw Object.assign(new Error('Saved timer start time is invalid. Timer record was not cleared.'),{code:'busy-timer/invalid-start'});
+    const elapsedMinutes=Math.max(1,Math.round((endAt-startAt)/60000));
+    const affected=findBusyTimerAffectedTasks(timer,endAt);
+    const segments=buildBusyTimerSegments(timer,endAt,elapsedMinutes);
+    state.busyTimer=null;
+    const endDate=localDateKey(new Date(endAt));
+    logActivity('Busy timer stopped',`${timer.name||'Busy task'} · ${elapsedMinutes} minutes · ${segments.length} date segment(s)`,endDate,{busyTimerId:timer.id||`busy_timer_${startAt}`,elapsedMinutes,segmentCount:segments.length});
+    alertUser('Busy timer stopped',`${timer.name||'Busy task'} · ${elapsedMinutes} minutes. ${affected.length} study task(s) checked.`,{date:endDate,actionType:'busy-timer-stopped',busyTimerId:timer.id||`busy_timer_${startAt}`});
+    const saved=await persistNow();
+    if(!saved){state=before;renderAll();toast('Timer stop cloud mein save nahi hua. Timer ko running state mein rakha hai; reconnect karke phir Stop karo.');return;}
+    renderAll();
+    const elapsedLabel=formatFocusMinutes(elapsedMinutes);
+    if(affected.length)showBusyImpact(affected,`Busy timer ${elapsedLabel} chala. ${segments.length} calendar date segment(s) save hue. Neeche affected topics hain.`);
+    else showModal('Busy timer saved',`<p>${escapeHTML(timer.name||'Busy task')} · <strong>${elapsedLabel}</strong></p><p>Timer start aur stop, poora elapsed interval (${segments.length} date segment(s)) aur history same Realtime Database planner record mein save ho gaye.</p><p>Koi pending study session overlap detect nahi hua.</p>`,[{label:'Done',primary:true,onClick:closeModal}]);
+    toast(`Timer stopped · ${elapsedLabel} saved.`);
+  }catch(error){
+    state=before;renderAll();console.error('Busy timer stop failed',error);toast(error.message||'Busy timer stop nahi ho paya.');
+  }finally{
+    busyTimerActionInProgress=false;
+    renderBusyTimerButtons();
+  }
+}
 
 function overdueCount(date=today()){return allTasksForDate(date).filter(isOverdue).length;}
 function renderHero(){const d=today(),tasks=allTasksForDate(d),now=new Date(),mins=now.getHours()*60+now.getMinutes();const current=tasks.find(t=>t.start&&minOf(t.start)<=mins&&minOf(t.end)>mins);const next=tasks.find(t=>t.start&&minOf(t.start)>mins&&t.status!=='done'&&t.status!=='skipped');const planNo=Math.max(getPlanDay('acc',d),getPlanDay('eco',d),getPlanDay('bst',d));const mode=getMode(d);
@@ -1023,12 +1540,13 @@ function renderToday(){
   $('modeNote').textContent=mode==='unset'?'Saturday variable hai — aaj School day ya Holiday choose karo.':mode==='holiday'?'School nahi hai; 10–11 AM system start aur 11 AM–1 PM study window. Tabla class apne fixed time par rahegi.':mode==='missed'?'School attend nahi kiya; schedule holiday-style flexible mode mein hai. Tabla class phir bhi apne fixed time par rahegi.':'School 7:30 AM–3:30 PM; usually 4 PM tak free. No morning study.';
   const back=Object.values(state.backlog).filter(b=>b.state==='open').slice(0,3);
   $('homeBacklog').innerHTML=back.length?back.map(b=>`<div class="backlog-item"><div><strong>${escapeHTML(b.title)}</strong><p>${escapeHTML(b.subject==='other'?(b.customSubjectName||'Other'):(SUBJECTS[b.subject]?.name||'Study'))} · missed ${fmtDate(b.date)}</p></div><button class="mini-button" data-backlog-review="${escapeHTML(b.id)}">Review</button></div>`).join(''):'<div class="empty">No open backlog. Good.</div>';
-  if(state.busyTimer){$('busyTimerBtn').textContent=`Stop busy timer · ${Math.round((Date.now()-state.busyTimer.startAt)/60000)}m running`;}else $('busyTimerBtn').textContent='Start open-ended busy timer';
+  renderBusyTimerButtons();
   $('doneCurrentBtn').disabled=!tasks.some(t=>currentlyActiveTask(t)&&!['anchor','break','busy','flex'].includes(t.kind));
 }
-function renderAll(){if(!$('app')||$('app').classList.contains('hidden'))return;checkOverdue();renderHero();renderStats();renderToday();if(activeView==='schedule')renderSchedule();if(activeView==='roadmap')renderRoadmap();if(activeView==='calendar')renderCalendar();if(activeView==='backlog')renderBacklog();if(activeView==='history')renderHistory();renderNotifications();}
+function renderAll(){if(!$('app')||$('app').classList.contains('hidden'))return;checkOverdue();renderHero();renderStats();renderToday();if(activeView==='schedule')renderSchedule();if(activeView==='roadmap')renderRoadmap();if(activeView==='calendar')renderCalendar();if(activeView==='backlog')renderBacklog();if(activeView==='history')renderHistory();renderNotifications();renderBusyTimerButtons();}
 
 function renderSchedule(){
+  renderBusyTimerButtons();
   const d=$('scheduleDate').value||today();
   if(!$('scheduleDate').value)$('scheduleDate').value=d;
   const mode=getMode(d),profile=getStudyProfile(d);
@@ -1053,24 +1571,130 @@ function renderWeeklyAnchors(){
   ];
   $('weeklyAnchors').innerHTML=items.map(([d,t])=>`<div class="routine-card"><strong>${d}</strong><p>${escapeHTML(t)}</p></div>`).join('');
 }
-function statusForPlanDay(subject,n){const found=Object.values(state.tasks).filter(t=>t.subject===subject&&Number(t.planDay)===Number(n)&&['study','rescheduled'].includes(t.kind)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0];return found?.status||'upcoming';}
+function chapterCompletionKey(subject,from,to){return `${subject}__${from}_${to}`;}
+function getChapterCompletion(subject,from,to){return state.chapterCompletions?.[chapterCompletionKey(subject,from,to)]||null;}
+function chapterCompletionAsOf(subject,from,to,asOfDate=null){
+  const key=chapterCompletionKey(subject,from,to),current=getChapterCompletion(subject,from,to);
+  if(!asOfDate)return current?.completedAt?current:null;
+  const cutoff=dateTimeMs(asOfDate,'23:59')+59999;
+  const events=(state.activity||[]).filter(a=>a&&a.chapterKey===key&&['completed','undone'].includes(a.chapterAction)&&Number(a.at||0)<=cutoff)
+    .sort((a,b)=>Number(a.at||0)-Number(b.at||0));
+  if(events.length){
+    const latest=events[events.length-1];
+    if(latest.chapterAction==='completed')return {key,subject,from,to,label:latest.chapterLabel||latest.detail||getChapterGroup(subject,from)[2],completedAt:latest.at,completionDate:latest.date,source:'history'};
+    return null;
+  }
+  return current?.completedAt&&Number(current.completedAt)<=cutoff?current:null;
+}
+function taskStatusAsOf(taskId,date,fallback='pending'){
+  const cutoff=dateTimeMs(date,'23:59')+59999;
+  const events=(state.activity||[]).filter(a=>a&&a.taskId===taskId&&Number(a.at||0)<=cutoff&&['done','skipped','pending'].includes(String(a.status||'')))
+    .sort((a,b)=>Number(a.at||0)-Number(b.at||0));
+  if(events.length)return String(events[events.length-1].status);
+  const saved=state.tasks?.[taskId]||state.rescheduled?.[taskId]||state.backlog?.[taskId];
+  if(saved){
+    const taskDate=String(saved.date||'');
+    if(taskDate&&taskDate>date)return 'upcoming';
+    const stamp=Number(saved.updatedAt||saved.completedAt||saved.skippedAt||0);
+    if(stamp&&stamp<=cutoff)return saved.status||fallback;
+    // Current status was changed after the historical date. In the absence of
+    // an earlier event the scheduled task was still pending on that date.
+    if(stamp&&stamp>cutoff)return taskDate&&taskDate<=date?'pending':'upcoming';
+    if(!stamp&&taskDate&&taskDate<=date)return saved.status||fallback;
+  }
+  return fallback;
+}
+function statusForPlanDay(subject,n,asOfDate=null){
+  const day=Number(n),group=getChapterGroup(subject,day);
+  const full=chapterCompletionAsOf(subject,group[0],group[1],asOfDate);
+  if(full?.completedAt)return 'done';
+  const records=getPlanDayTaskRecords(subject,day);
+  if(!records.length)return 'upcoming';
+  const statuses=records.map(record=>{
+    const status=asOfDate?taskStatusAsOf(record.id,asOfDate,record.status||'upcoming'):(record.status||'upcoming');
+    return status;
+  });
+  // A Plan Day may have its original slot plus one or more catch-up copies.
+  // Any genuinely completed copy completes the single Plan Day; a duplicate Skip
+  // cannot overwrite a completed copy and make the chapter appear pending again.
+  if(statuses.includes('done'))return 'done';
+  if(statuses.includes('pending'))return 'pending';
+  if(statuses.includes('skipped'))return 'skipped';
+  return 'upcoming';
+}
 function getChapterGroup(subject,n){return (CHAPTER_GROUPS[subject]||[]).find(([from,to])=>n>=from&&n<=to)||[n,n,'Chapter details not mapped'];}
-function getChapterProgress(subject,n){
-  const [from,to,label]=getChapterGroup(subject,n);let done=0,skipped=0;
-  for(let d=from;d<=to;d++){const s=statusForPlanDay(subject,d);if(s==='done')done++;if(s==='skipped')skipped++;}
-  return {from,to,label,done,skipped,total:to-from+1,complete:done===to-from+1};
+function getChapterProgress(subject,n,asOfDate=null){
+  const [from,to,label]=getChapterGroup(subject,n),full=chapterCompletionAsOf(subject,from,to,asOfDate);
+  let done=0,skipped=0;
+  for(let d=from;d<=to;d++){const st=statusForPlanDay(subject,d,asOfDate);if(st==='done')done++;if(st==='skipped')skipped++;}
+  const total=to-from+1,remaining=Math.max(0,total-done);
+  return {from,to,label,done,skipped,total,remaining,complete:!!full?.completedAt||done===total,fullCompleted:!!full?.completedAt};
+}
+function resolveChapterTaskAlerts(subject,from,to){
+  const now=Date.now();
+  Object.values(state.alerts||{}).forEach(a=>{
+    if(!a||a.resolved||!a.metaTaskId)return;
+    const task=state.tasks?.[a.metaTaskId]||state.backlog?.[a.metaTaskId]||state.rescheduled?.[a.metaTaskId];
+    let match=task?.subject===subject&&Number(task?.planDay)>=from&&Number(task?.planDay)<=to;
+    if(!match){
+      const suffix=String(a.metaTaskId).match(/_(acc|eco|bst)_D(\d+)$/);
+      match=!!suffix&&suffix[1]===subject&&Number(suffix[2])>=from&&Number(suffix[2])<=to;
+    }
+    if(match){a.read=true;a.resolved='chapter-completed';a.resolvedAt=now;}
+  });
+}
+async function markChapterComplete(subject,from,to,label,date=today()){
+  if(!requireCloud())return false;
+  const key=chapterCompletionKey(subject,from,to);
+  if(state.chapterCompletions?.[key]?.completedAt){toast('Ye chapter already fully complete marked hai.');return false;}
+  const before=structuredCloneSafe(state),now=Date.now();
+  state.chapterCompletions=state.chapterCompletions||{};
+  const resolvedBacklog=[];
+  state.chapterCompletions[key]={key,subject,from,to,label,completedAt:now,completionDate:date,source:'manual-full-chapter-completion',resolvedBacklog};
+  Object.values(state.backlog||{}).forEach(item=>{
+    if(item.subject===subject&&Number(item.planDay)>=from&&Number(item.planDay)<=to&&item.state==='open'){
+      resolvedBacklog.push({id:item.id,previousState:item.state,previousDecision:item.decision||null});
+      item.state='completed';item.decision='full-chapter-completed';item.completedAt=now;
+      markBacklogAlerts(item.id,'completed','The complete chapter was confirmed as covered.');
+    }
+  });
+  resolveChapterTaskAlerts(subject,from,to);
+  const msg=`${SUBJECTS[subject].name} · ${label} · roadmap days ${from}–${to} marked fully covered. No individual study minutes or XP were fabricated.`;
+  logActivity('Full chapter completed',msg,date,{subject,chapterFrom:from,chapterTo:to,chapterKey:key,chapterAction:'completed',chapterLabel:label});
+  alertUser('Full chapter marked completed',msg,{date,actionType:'chapter-completion',chapterKey:key});
+  const saved=await persistNow();
+  if(!saved){state=before;renderAll();toast('Chapter completion cloud mein save nahi hui. Previous chapter status restore kiya.');return false;}
+  closeModal();renderAll();toast('Chapter complete · timetable, roadmap, calendar and backlog synchronized.');return true;
+}
+async function undoChapterCompletion(key){
+  if(!requireCloud())return false;
+  const record=state.chapterCompletions?.[key];if(!record){toast('Chapter completion record nahi mila.');return false;}
+  const before=structuredCloneSafe(state);
+  delete state.chapterCompletions[key];
+  (record.resolvedBacklog||[]).forEach(saved=>{const item=state.backlog?.[saved.id];if(item){item.state=saved.previousState||'open';item.decision=saved.previousDecision||'undo-full-chapter-completion';delete item.completedAt;}});
+  const alert=state.alerts.find(a=>a.actionType==='chapter-completion'&&a.chapterKey===key&&!a.resolved);
+  if(alert){alert.read=true;alert.resolved='undone';alert.resolvedAt=Date.now();}
+  logActivity('Full chapter completion undone',`${SUBJECTS[record.subject]?.name||record.subject} · ${record.label} · Days ${record.from}–${record.to} reopened`,today(),{subject:record.subject,chapterFrom:record.from,chapterTo:record.to,chapterKey:key,chapterAction:'undone',chapterLabel:record.label});
+  const saved=await persistNow();
+  if(!saved){state=before;renderAll();toast('Chapter undo cloud mein save nahi hua. Previous state restore kiya.');return false;}
+  renderAll();toast('Chapter completion undone · original day statuses restored.');return true;
 }
 function findPlanDayTask(subject,n){
-  const saved=Object.values(state.tasks).filter(t=>t.subject===subject&&Number(t.planDay)===Number(n)&&['study','rescheduled'].includes(t.kind))
-    .sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0];
+  const priority=t=>t.status==='done'?0:t.status==='pending'&&t.kind==='rescheduled'?1:t.status==='pending'?2:t.status==='skipped'?3:4;
+  const saved=getPlanDayTaskRecords(subject,n).sort((a,b)=>priority(a)-priority(b)||Number(b.updatedAt||b.completedAt||b.skippedAt||0)-Number(a.updatedAt||a.completedAt||a.skippedAt||0))[0];
   if(saved)return {...saved};
   const item=ROADMAPS[subject]?.[String(n)];if(!item)return null;
   let date=addDays(state.startDate,n-1);
-  for(let i=0;i<140;i++){const candidate=addDays(state.startDate,i);if(getPlanDay(subject,candidate)===Number(n)){date=candidate;break;}}
+  for(let i=0;i<220;i++){
+    const candidate=addDays(state.startDate,i);
+    if(getPlanDay(subject,candidate)===Number(n)){date=candidate;break;}
+  }
   const session=getStudyProfile(date)?.sessions?.find(x=>x.subject===subject);
   const duration=session?Math.max(0,minOf(session.end)-minOf(session.start)):0;
   const id=`${date}_${subject}_D${n}`;
-  return {id,date,start:session?.start||null,end:session?.end||null,title:`${SUBJECTS[subject].short} · Day ${n} — ${item.title}`,detail:item.detail,subject,planDay:n,kind:'study',status:state.tasks[id]?.status||'pending',duration,source:'roadmap'};
+  const chapter=getChapterGroup(subject,Number(n));
+  const chapterFullCompleted=!!chapterCompletionAsOf(subject,chapter[0],chapter[1],date)?.completedAt;
+  return {id,date,start:session?.start||null,end:session?.end||null,title:`${SUBJECTS[subject].short} · Day ${n} — ${item.title}`,detail:item.detail,subject,planDay:n,kind:'study',status:chapterFullCompleted?'done':(state.tasks[id]?.status||'pending'),duration,source:'roadmap',chapterFullCompleted,manualChapterCoverage:chapterFullCompleted};
 }
 function renderRoadmap(){
   if(!$('roadmapGrid'))return;
@@ -1080,7 +1704,7 @@ function renderRoadmap(){
   let done=0,skipped=0;
   for(let n=1;n<=50;n++){const st=statusForPlanDay(activeSubject,n);if(st==='done')done++;if(st==='skipped')skipped++;}
   $('roadmapCompletion').textContent=`${done} / 50 done`;
-  $('roadmapProgressText').textContent=`${done} plan days complete · ${skipped} skipped / backlog · a chapter auto-completes when all its plan days are Done.`;
+  $('roadmapProgressText').textContent=`${done} plan days complete · ${skipped} skipped / backlog · +10 XP once per unique Plan Day (catch-up copies count once); chapter completes only after all assigned days are Done.`;
   $('roadmapProgressBar').style.width=`${done/50*100}%`;
   const hoursEl=$('roadmapStudyHours');
   if(hoursEl){
@@ -1097,7 +1721,7 @@ function renderRoadmap(){
       : st==='skipped'
         ? `<button class="mini-button" data-plan-action="reset" data-plan-subject="${activeSubject}" data-plan-day="${n}">Undo Skip</button>`
         : `<button class="mini-button" data-plan-action="done" data-plan-subject="${activeSubject}" data-plan-day="${n}">Mark Day Done</button><button class="mini-button" data-plan-action="skip" data-plan-subject="${activeSubject}" data-plan-day="${n}">Skip Day</button>`;
-    return `<details class="${classes}"><summary><span class="day-number">DAY ${n}</span><div style="min-width:0;flex:1"><h4>${escapeHTML(item.title)}</h4></div>${st==='done'?'<span class="tag good day-status">Done</span>':st==='skipped'?'<span class="tag late day-status">Skipped</span>':'<span class="tag day-status">Open</span>'}<span class="expand">⌄</span></summary><p class="day-description">${escapeHTML(item.detail)}</p><div class="chapter-progress"><span>${escapeHTML(chapter.label)}</span><strong>${chapter.complete?'CHAPTER COMPLETE':`${chapter.done}/${chapter.total} plan days completed`}</strong>${chapter.skipped?`<small>${chapter.skipped} skipped / backlog</small>`:''}</div><div class="roadmap-day-actions">${actionButtons}</div></details>`;
+    return `<details class="${classes}"><summary><span class="day-number">DAY ${n}</span><div style="min-width:0;flex:1"><h4>${escapeHTML(item.title)}</h4></div>${st==='done'?'<span class="tag good day-status">Done</span>':st==='skipped'?'<span class="tag late day-status">Skipped</span>':'<span class="tag day-status">Open</span>'}<span class="expand">⌄</span></summary><p class="day-description">${escapeHTML(item.detail)}</p><div class="chapter-progress"><span>${escapeHTML(chapter.label)}</span><strong>${chapter.complete?'CHAPTER COMPLETE':`${chapter.done}/${chapter.total} plan days done · ${chapter.remaining} remaining`}</strong>${chapter.skipped?`<small>${chapter.skipped} skipped / backlog</small>`:''}${n===chapter.from?(chapter.fullCompleted?`<button class="mini-button" data-chapter-undo="${escapeHTML(chapterCompletionKey(activeSubject,chapter.from,chapter.to))}">Undo full completion</button>`:!chapter.complete?`<button class="mini-button" data-chapter-complete="${activeSubject}" data-chapter-from="${chapter.from}" data-chapter-to="${chapter.to}" data-chapter-label="${escapeHTML(chapter.label)}">Mark full chapter completed</button>`:'') : ''}</div><div class="roadmap-day-actions">${chapter.fullCompleted?'<span class="tag good">Covered by full-chapter completion</span>':actionButtons}</div></details>`;
   }).join('');
   document.querySelectorAll('#subjectTabs button').forEach(b=>b.classList.toggle('active',b.dataset.subject===activeSubject));
   renderStudyMethods();
@@ -1107,26 +1731,98 @@ function renderStudyMethods(){const data=[['Accountancy · 120 min','10 min reca
 function renderCalendar(){const year=calendarCursor.getFullYear(),month=calendarCursor.getMonth(),first=new Date(year,month,1).getDay(),days=new Date(year,month+1,0).getDate();$('monthTitle').textContent=calendarCursor.toLocaleDateString('en-IN',{month:'long',year:'numeric'});let html=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(x=>`<div class="cal-label">${x}</div>`).join('');for(let i=0;i<first;i++)html+='<div class="cal-day muted"></div>';for(let day=1;day<=days;day++){const d=localDateKey(new Date(year,month,day,12)),tasks=allTasksForDate(d),done=tasks.filter(t=>t.status==='done').length,skip=tasks.filter(t=>t.status==='skipped').length,busy=Object.values(state.busyBlocks).filter(x=>x.date===d).length;const markers=[done?'<i class="marker done"></i>':'',skip?'<i class="marker skipped"></i>':'',busy?'<i class="marker busy"></i>':''].join('');html+=`<button class="cal-day ${d===today()?'today':''} ${d===selectedCalendarDate?'selected':''}" data-cal-date="${d}"><strong>${day}</strong><div class="cal-markers">${markers}</div><small>${done} done · ${skip} skip</small></button>`;}$('calendarGrid').innerHTML=html;renderCalendarDetail(selectedCalendarDate);}
 function renderCalendarDetail(d){const tasks=allTasksForDate(d),done=tasks.filter(t=>t.status==='done').length,study=tasks.filter(t=>['study','otherStudy','rescheduled'].includes(t.kind));$('calendarDayDetail').innerHTML=`<div class="panel-head"><div><h3>${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h3><small>${done} tasks marked done · ${study.length} study topics scheduled</small></div><button class="button" data-open-date="${d}">Open timetable</button></div>${tasks.length?`<div class="task-list">${tasks.map(taskHTML).join('')}</div>`:'<div class="empty">No saved activities on this date.</div>'}`;}
 function renderBacklog(){const open=Object.values(state.backlog).filter(b=>b.state==='open').sort((a,b)=>a.date.localeCompare(b.date));$('backlogSummary').textContent=`${open.length} open`;$('backlogItems').innerHTML=open.length?open.map(b=>`<div class="backlog-item"><div style="min-width:0;flex:1"><strong>${escapeHTML(b.title)}</strong><p>${escapeHTML(b.subject==='other'?(b.customSubjectName||'Other'):(SUBJECTS[b.subject]?.name||'Study topic'))} · Day ${b.planDay||'—'} · skipped ${fmtDate(b.date)}<br>${escapeHTML(b.detail||'')}</p></div><div class="actions"><button class="mini-button" data-backlog-action="reschedule" data-backlog-id="${escapeHTML(b.id)}">Next free slot</button>${b.subject==='other'?'':`<button class="mini-button" data-backlog-action="shift" data-backlog-id="${escapeHTML(b.id)}">Shift roadmap</button>`}<button class="mini-button" data-backlog-action="done" data-backlog-id="${escapeHTML(b.id)}">Complete</button></div></div>`).join(''):'<div class="empty">No pending backlog topics.</div>';
-  const res=Object.values(state.rescheduled).filter(x=>x.status==='pending');$('rescheduledItems').innerHTML=res.length?res.map(t=>`<div class="backlog-item"><div><strong>${escapeHTML(t.title)}</strong><p>${fmtDate(t.date)} · ${fmtTime(t.start)}–${fmtTime(t.end)}</p></div><div class="actions"><button class="mini-button" data-rescheduled-done="${escapeHTML(t.id)}">Done</button><button class="mini-button" data-rescheduled-skip="${escapeHTML(t.id)}">Skip</button></div></div>`).join(''):'<div class="empty">No catch-up sessions scheduled.</div>';}
-async function backlogAction(id,action){const b=state.backlog[id];if(!b||!requireCloud())return;if(action==='reschedule'){rescheduleBacklog(b);await persistNow();}else if(action==='shift'){state.shiftEvents.push({subject:b.subject,effectiveDate:addDays(b.date,1),fromDay:b.planDay,createdAt:Date.now()});b.state='shifted';b.decision='shift';await persistNow();}else if(action==='done'){b.state='completed';const now=Date.now(),actualMinutes=isFocusStudyTask(b)?Math.max(0,Number(b.duration)||0):0;state.tasks[id]={...b,status:'done',updatedAt:now,completedAt:now,actualMinutes};state.xp+=xpValueForTask(b);if(b.kind==='rescheduled'&&state.rescheduled[id])state.rescheduled[id].status='done';logActivity('Backlog completed',`${b.title}${actualMinutes?` · ${actualMinutes} min focus logged`:''}`,b.date);await persistNow();}renderAll();}
-function renderHistory(){const d=$('historyDate').value||today();$('historyDate').value=d;$('historyTitle').textContent=`Activity · ${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}`;const tasks=Object.values(state.tasks).filter(t=>t.date===d&&['done','skipped'].includes(t.status));const blocks=Object.values(state.busyBlocks).filter(t=>t.date===d);const logs=state.activity.filter(x=>x.date===d);let rows=[...tasks.map(t=>({time:t.start||'',type:t.status,detail:t.title})),...blocks.map(b=>({time:b.start||'',type:'Busy',detail:b.name})),...logs.map(l=>({time:new Date(l.at).toTimeString().slice(0,5),type:l.type,detail:l.detail}))].sort((a,b)=>a.time.localeCompare(b.time));$('historyMeta').textContent=`${tasks.length} marked task(s) · ${blocks.length} busy block(s) · ${logs.length} event(s)`;$('historyList').innerHTML=rows.length?rows.map(r=>`<div class="history-item"><div><strong>${escapeHTML(r.detail)}</strong><p>${escapeHTML(r.type)}</p></div><span class="tag">${r.time?fmtTime(r.time):'—'}</span></div>`).join(''):'<div class="empty">Is date ke liye abhi koi marked activity nahi.</div>';}
+  const res=Object.values(state.rescheduled).filter(x=>x.status==='pending'&&!(isCoreSubject(x.subject)&&Number.isFinite(Number(x.planDay))&&statusForPlanDay(x.subject,Number(x.planDay))==='done'));$('rescheduledItems').innerHTML=res.length?res.map(t=>`<div class="backlog-item"><div><strong>${escapeHTML(t.title)}</strong><p>${fmtDate(t.date)} · ${fmtTime(t.start)}–${fmtTime(t.end)}</p></div><div class="actions"><button class="mini-button" data-rescheduled-done="${escapeHTML(t.id)}">Done</button><button class="mini-button" data-rescheduled-skip="${escapeHTML(t.id)}">Skip</button></div></div>`).join(''):'<div class="empty">No catch-up sessions scheduled.</div>';}
+async function backlogAction(id,action){
+  const b=state.backlog[id];if(!b||!requireCloud())return;
+  const before=structuredCloneSafe(state),now=Date.now();
+  if(action==='reschedule'){
+    const ok=rescheduleBacklog(b);
+    if(!ok){renderAll();return;}
+  }else if(action==='shift'){
+    state.shiftEvents.push({id:`shift_${Date.now()}`,subject:b.subject,effectiveDate:addDays(b.date,1),fromDay:b.planDay,dayDelta:1,createdAt:Date.now(),source:'backlog-shift'});
+    b.state='shifted';b.decision='shift';markBacklogAlerts(id,'shifted','Roadmap shift selected.');
+  }else if(action==='done'){
+    const prior=state.tasks[id]||state.rescheduled[id]||null;
+    const priorStatus=prior?.status||b.status||'skipped';
+    const xpValue=xpValueForTask(b);
+    const alreadyRewarded=taskHasPlanDayXP(prior||b);
+    const otherOwner=isCoreStudyTask(b)?getOtherPlanDayRewardOwner(b):null;
+    const shouldAward=xpValue>0&&!alreadyRewarded&&!otherOwner;
+    const actualMinutes=isFocusStudyTask(b)?Math.max(0,Number(b.duration)||0):0;
+    b.state='completed';b.completedAt=now;b.decision='completed';
+    const completedRecord={...b,...prior,status:'done',updatedAt:now,completedAt:now,actualMinutes,
+      xpAwarded:alreadyRewarded||shouldAward,xpAwardedValue:alreadyRewarded?(Number(prior?.xpAwardedValue)||xpValue):(shouldAward?xpValue:0)};
+    completedRecord.resolvedPlanDayBacklogs=resolvePlanDayBacklogs(b.subject,Number(b.planDay),id,now);
+    state.tasks[id]=completedRecord;
+    if(shouldAward)state.xp=Number(state.xp||0)+xpValue;
+    markBacklogAlerts(id,'completed','Backlog topic marked Done and synced to its Plan Day.');
+    resolveTaskAlerts(id,'done','Backlog topic completed and saved in History.');
+    if(b.kind==='rescheduled'&&state.rescheduled[id])state.rescheduled[id].status='done';
+    logActivity('Backlog completed',`${b.title}${actualMinutes?` · ${actualMinutes} min focus logged`:''}`,b.date,{taskId:id,status:'done',subject:b.subject||null,planDay:b.planDay??null});
+  }else return;
+  const saved=await persistNow();
+  if(!saved){state=before;renderAll();toast('Backlog action cloud mein save nahi hua. Previous data restore kar diya.');return;}
+  renderAll();
+  if(action==='done'&&isCoreStudyTask(b)){const chapter=getChapterProgress(b.subject,Number(b.planDay));toast(`Plan Day ${b.planDay} Done · ${chapter.complete?'CHAPTER COMPLETE':`${chapter.done}/${chapter.total} plan days done · ${chapter.remaining} left`}`);}
+}
+function renderHistory(){
+  const d=$('historyDate').value||today();$('historyDate').value=d;
+  $('historyTitle').textContent=`Activity · ${fmtDate(d,{weekday:'long',day:'numeric',month:'long',year:'numeric'})}`;
+  const logs=(state.activity||[]).filter(x=>x.date===d);
+  const taskRecords=Object.values(state.tasks||{}).filter(t=>t.date===d&&['done','skipped'].includes(t.status));
+  const rows=logs.map(l=>({at:Number(l.at)||0,time:Number(l.at)?new Date(l.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):'',type:l.type,detail:l.detail||'',taskId:l.taskId||null,status:l.status||null}));
+  // Older cloud records did not store taskId on activity rows; use a conservative title match only as fallback.
+  taskRecords.forEach(t=>{
+    const already=rows.some(r=>r.taskId===t.id)||(logs.some(l=>!l.taskId&&['Done','Skipped'].includes(l.type)&&String(l.detail||'').startsWith(String(t.title||''))));
+    if(!already)rows.push({at:Number(t.updatedAt||t.completedAt||t.skippedAt)||0,time:t.start?fmtTime(t.start):'',type:t.status==='done'?'Done':'Skipped',detail:t.title||'Study task',taskId:t.id,status:t.status});
+    else if(!rows.some(r=>r.taskId===t.id)){
+      const row=rows.find(r=>!r.taskId&&r.type===(t.status==='done'?'Done':'Skipped')&&r.detail.startsWith(String(t.title||'')));
+      if(row){row.taskId=t.id;row.status=t.status;}
+    }
+  });
+  Object.values(state.busyBlocks||{}).filter(b=>b.date===d).forEach(b=>{
+    const already=rows.some(r=>r.type==='Busy block'&&r.detail===b.name);
+    if(!already)rows.push({at:Number(b.createdAt)||0,time:b.start?fmtTime(b.start):'',type:'Busy block',detail:`${b.name}${b.reason?` · ${b.reason}`:''}`,taskId:b.id,status:state.tasks[b.id]?.status});
+  });
+  rows.sort((a,b)=>(a.at||0)-(b.at||0));
+  $('historyMeta').textContent=`${taskRecords.length} current Done / Skipped task(s) · ${logs.length} activity event(s) · ${Object.values(state.busyBlocks||{}).filter(b=>b.date===d).length} busy block(s)`;
+  $('historyList').innerHTML=rows.length?rows.map(r=>{
+    const current= r.taskId?state.tasks?.[r.taskId]?.status:null;
+    const canUndo=r.taskId&&['done','skipped'].includes(r.status)&&current===r.status;
+    const stateNote=r.taskId&&['done','skipped'].includes(r.status)&&current!==r.status?`<span class="tag">Current: ${escapeHTML(current||'Pending')}</span>`:'';
+    return `<div class="history-item"><div style="min-width:0;flex:1"><strong>${escapeHTML(r.detail)}</strong><p>${escapeHTML(r.type)}</p></div><div class="history-right"><span class="tag">${escapeHTML(r.time||'—')}</span>${stateNote}${canUndo?`<button type="button" class="mini-button" data-history-undo="${escapeHTML(r.taskId)}" data-history-date="${escapeHTML(d)}">Undo ${r.status==='done'?'Done':'Skip'}</button>`:''}</div></div>`;
+  }).join(''):'<div class="empty">Is date ke liye abhi koi saved activity nahi. Done / Skip karne ke baad yahan record appear hoga.</div>';
+}
 function renderNotifications(){
   const unread=state.alerts.filter(a=>!a.read).length;
   $('notificationCount').textContent=unread;$('notificationCount').classList.toggle('hidden',!unread);
   $('notificationList').innerHTML=state.alerts.length?state.alerts.slice(0,150).map(a=>{
     const change=a.actionType==='subject-change'?findSubjectChange(a.changeId):null;
-    const changedStatus=change?state.tasks[change.record.id]?.status:null;
-    const actionable=!!change&&change.record.status==='pending'&&!['done','skipped'].includes(changedStatus);
-    const badge=a.resolved?`<span class="tag good">${a.resolved==='agreed'?'Agreed':a.resolved==='disagreed'?'Reverted':a.resolved==='moved'?'Date moved':'Resolved'}</span>`:a.read?'':'<span class="tag warn">New</span>';
-    const actions=actionable?`<div class="alert-actions"><button class="mini-button alert-agree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="agree">Agree</button><button class="mini-button alert-disagree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="disagree">Disagree</button><button class="mini-button" data-alert-id="${escapeHTML(a.id)}" data-alert-action="move">Move date</button></div>`:'';
-    const review=a.metaTaskId&&!a.resolved?`<div class="alert-actions"><button class="mini-button alert-agree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="task-done">Mark done</button><button class="mini-button alert-disagree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="task-skip">Skip / backlog</button><button class="mini-button" data-alert-id="${escapeHTML(a.id)}" data-alert-action="review-backlog">Open backlog</button></div>`:'';
-    return `<article class="alert-card"><div class="alert-item"><div class="alert-copy"><strong>${escapeHTML(a.title)}</strong><p>${escapeHTML(a.message)}${a.date?` · ${fmtDate(a.date)}`:''}</p><small>${new Date(a.createdAt||Date.now()).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</small></div>${badge}</div>${actions}${review}</article>`;
+    const changedStatus=change?(state.tasks[change.record.id]?.status||change.record.status||'pending'):null;
+    const canUndoChange=!!change&&(change.record.status||'pending')==='pending'&&!['done','skipped'].includes(changedStatus)&&!['disagreed','moved'].includes(a.resolved);
+    const badgeText={
+      'auto-applied':'Auto-applied','auto-rescheduled':'Auto-rescheduled','restored-to-timetable':'Restored to timetable',
+      'reopened':'Reopened','done':'Done','skipped':'Skipped','backlog-open':'Backlog open',
+      'rescheduled':'Rescheduled','moved-to-backlog':'Saved in backlog','completed':'Completed','agreed':'Agreed','disagreed':'Reverted','moved':'Date moved'
+    }[a.resolved]|| (a.resolved?'Resolved':a.read?'':'New');
+    const badge=a.resolved?`<span class="tag good">${escapeHTML(badgeText)}</span>`:a.read?'':'<span class="tag warn">New</span>';
+    const moveControl=change?.record.returnSlotKey?'':`<button type="button" class="mini-button" data-alert-id="${escapeHTML(a.id)}" data-alert-action="move">Move replacement date</button>`;
+    const changeActions=canUndoChange?`<div class="alert-actions"><button type="button" class="mini-button alert-disagree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="disagree">Undo change · restore original timetable</button>${moveControl}</div>`:'';
+    const backlog= a.actionType==='backlog-created'&&a.backlogState==='open'&&a.metaTaskId&&state.backlog?.[a.metaTaskId]?.state==='open'?state.backlog[a.metaTaskId]:null;
+    const backlogActions=backlog?`<div class="alert-actions"><button type="button" class="mini-button alert-disagree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="undo-skip">Undo Skip · restore timetable</button><button type="button" class="mini-button alert-agree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="reschedule-backlog">Next free slot</button><button type="button" class="mini-button" data-alert-id="${escapeHTML(a.id)}" data-alert-action="review-backlog">Open backlog</button></div>`:'';
+    const activeMetaTask=a.metaTaskId?(allTasksForDate(a.date||today()).find(t=>t.id===a.metaTaskId&&t.status==='pending')||null):null;
+    const review=a.metaTaskId&&!a.resolved&&a.actionType!=='backlog-created'&&activeMetaTask?`<div class="alert-actions"><button type="button" class="mini-button alert-agree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="task-done">Mark done</button><button type="button" class="mini-button alert-disagree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="task-skip">Skip / backlog</button></div>`:'';
+    const chapterRecord=a.actionType==='chapter-completion'?state.chapterCompletions?.[a.chapterKey]:null;
+    const chapterAction=chapterRecord&&!a.resolved?`<div class="alert-actions"><button type="button" class="mini-button alert-disagree" data-alert-id="${escapeHTML(a.id)}" data-alert-action="undo-chapter">Undo full chapter completion</button></div>`:'';
+    return `<article class="alert-card"><div class="alert-item"><div class="alert-copy"><strong>${escapeHTML(a.title)}</strong><p>${escapeHTML(a.message)}${a.date?` · ${fmtDate(a.date)}`:''}</p><small>${new Date(a.createdAt||Date.now()).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</small></div>${badge}</div>${changeActions}${backlogActions}${review}${chapterAction}</article>`;
   }).join(''):'<div class="empty">No alerts.</div>';
 }
-
 function openDateInSchedule(d){$('scheduleDate').value=d;showView('schedule');renderSchedule();}
-function handleActionClick(e){const b=e.target.closest('button');if(!b)return;
+function handleActionClick(e){const b=e.target.closest('button');if(!b)return;if(b.closest('#mainNav'))return;
   if(b.dataset.subjectChange){const d=b.dataset.taskDate||today(),task=allTasksForDate(d).find(t=>t.id===b.dataset.taskId);if(task)showSubjectChangeModal(task);else toast('Ye timetable slot refresh nahi hua. Page reload karke dobara try karo.');return;}
+  if(b.dataset.chapterComplete){const subject=b.dataset.chapterComplete,from=Number(b.dataset.chapterFrom),to=Number(b.dataset.chapterTo),label=b.dataset.chapterLabel||getChapterGroup(subject,from)[2];showModal('Confirm full chapter completion',`<p><strong>${escapeHTML(SUBJECTS[subject].name)} · ${escapeHTML(label)}</strong></p><p>All plan days ${from}–${to} completed mark honge. Study minutes / XP automatically add nahi honge.</p>`,[{label:'Cancel',onClick:closeModal},{label:'Confirm',primary:true,onClick:()=>markChapterComplete(subject,from,to,label,today())}]);return;}
+  if(b.dataset.chapterUndo){undoChapterCompletion(b.dataset.chapterUndo);return;}
+  if(b.dataset.historyUndo){const task=findTaskById(b.dataset.historyUndo,b.dataset.historyDate||today());if(task)changeTaskStatus(task,'reset');else toast('History task ab task store mein nahi mila.');return;}
   if(b.dataset.alertAction){handleAlertAction(b.dataset.alertId,b.dataset.alertAction);return;}
   if(b.dataset.view){showView(b.dataset.view);return;}if(b.dataset.go){showView(b.dataset.go);return;}if(b.dataset.goRoadmap){activeSubject=b.dataset.goRoadmap;showView('roadmap');return;}
   if(b.dataset.mode){const d=b.dataset.modeDate||today();setDayMode(d,b.dataset.mode);return;}
@@ -1140,21 +1836,22 @@ function handleActionClick(e){const b=e.target.closest('button');if(!b)return;
 }
 function bindStatic(){
   document.addEventListener('click',handleActionClick);
+  $('mainNav').addEventListener('click',e=>{const button=e.target.closest('button[data-view]');if(!button)return;e.preventDefault();e.stopPropagation();showView(button.dataset.view);});
   $('pinUnlock').onclick=unlockPin;$('pinInput').addEventListener('keydown',e=>{if(e.key==='Enter')unlockPin();});
   $('modalClose').onclick=closeModal;$('modalOverlay').addEventListener('click',e=>{if(e.target===$('modalOverlay'))closeModal();});
   $('notificationsBtn').onclick=()=>{$('notificationsPanel').classList.toggle('hidden');renderNotifications();};
-  $('markAlertsRead').onclick=async()=>{state.alerts.forEach(a=>a.read=true);await persistNow();renderNotifications();};
+  $('markAlertsRead').onclick=async()=>{const before=structuredCloneSafe(state);state.alerts.forEach(a=>a.read=true);if(!await persistOrRollback(before,'Notification update save nahi hua. Previous state restore kiya.'))return;renderNotifications();};
   $('doneCurrentBtn').onclick=()=>{const t=allTasksForDate(today()).find(t=>currentlyActiveTask(t)&&!['done','skipped'].includes(t.status));if(t)changeTaskStatus(t,'done');};
   $('busyBlockBtn').onclick=()=>showBusyModal(today());$('scheduleAddBusy').onclick=()=>showBusyModal($('scheduleDate').value||today());$('busyTimerBtn').onclick=toggleBusyTimer;$('scheduleStartTimer').onclick=toggleBusyTimer;
   $('scheduleDate').onchange=renderSchedule;$('scheduleTodayBtn').onclick=()=>{$('scheduleDate').value=today();renderSchedule();};
   $('historyDate').onchange=renderHistory;$('historyTodayBtn').onclick=()=>{$('historyDate').value=today();renderHistory();};
   $('subjectTabs').addEventListener('click',e=>{const b=e.target.closest('[data-subject]');if(b){activeSubject=b.dataset.subject;renderRoadmap();}});
   $('prevMonth').onclick=()=>{calendarCursor.setMonth(calendarCursor.getMonth()-1);renderCalendar();};$('nextMonth').onclick=()=>{calendarCursor.setMonth(calendarCursor.getMonth()+1);renderCalendar();};
-  $('saveSettingsBtn').onclick=async()=>{const v=$('startDate').value;if(!v){toast('Day 1 date set karo.');return;}state.startDate=v;state.startDateManuallySet=true;state.startDateMigrated=false;logActivity('Plan start date updated',fmtDate(v));await persistNow();renderAll();toast('Plan start date Firebase mein save ho gayi.');};
+  $('saveSettingsBtn').onclick=async()=>{const v=$('startDate').value;if(!v){toast('Day 1 date set karo.');return;}const before=structuredCloneSafe(state);state.startDate=v;state.startDateManuallySet=true;state.startDateMigrated=false;logActivity('Plan start date updated',fmtDate(v));if(!await persistOrRollback(before,'Plan start date cloud mein save nahi hui. Previous date restore ki.'))return;renderAll();toast('Plan start date Firebase mein save ho gayi.');};
   $('retryFirebaseBtn').onclick=()=>connectFirebase();
   $('copyFirebaseUrlBtn').onclick=async()=>{const data=FIREBASE_CONFIG.databaseURL;try{await navigator.clipboard.writeText(data);toast('Realtime Database URL copied.');}catch{showModal('Realtime Database URL',`<div class="rule-box">${escapeHTML(data)}</div>`,[{label:'Close',primary:true,onClick:closeModal}]);}};
 }
 async function unlockPin(){const v=$('pinInput').value;if(v!=='1010'){$('pinError').textContent='Incorrect PIN. Try again.';$('pinInput').value='';$('pinInput').focus();return;}$('pinError').textContent='';$('pinGate').classList.add('hidden');$('app').classList.remove('hidden');$('scheduleDate').value=today();$('historyDate').value=today();$('startDate').value=state.startDate;cloudStatus('Connecting to Firebase…');await connectFirebase();if(!$('startDate').value)$('startDate').value=state.startDate;renderAll();}
-function tickClock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});$('todayLabel').textContent=d.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});if(!$('app').classList.contains('hidden')){renderHero();if(state.busyTimer)$('busyTimerBtn').textContent=`Stop busy timer · ${Math.round((Date.now()-state.busyTimer.startAt)/60000)}m running`;}}
+function tickClock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});$('todayLabel').textContent=d.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});if(!$('app').classList.contains('hidden')){renderHero();renderBusyTimerButtons();}}
 function init(){bindStatic();tickClock();setInterval(tickClock,1000);$('pinInput').focus();}
 init();

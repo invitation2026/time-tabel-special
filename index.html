@@ -61,6 +61,7 @@
 .subject-change-preview{margin:12px 0;padding:12px;border:1px solid #3b3b3b;border-radius:11px;background:linear-gradient(145deg,#171717,#101010)}
 .subject-change-preview strong{font-size:11px;color:#e8e8e8;letter-spacing:.3px}
 .subject-change-preview p{font-size:11px;line-height:1.6;color:#aaa;margin:7px 0 0;white-space:pre-line}
+.swap-exact-detail{margin:-2px 0 12px;padding:11px 12px;border:1px solid #343434;border-radius:10px;background:#0d0d0d}.swap-exact-detail strong{display:block;font-size:11px;color:#eee;line-height:1.45}.swap-exact-detail p{margin:7px 0 0;color:#aaa;font-size:10px;line-height:1.55;white-space:pre-line}.history-right{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
 .alert-card{padding:10px 0;border-bottom:1px solid #292929}
 .alert-card:last-child{border-bottom:0}
 .alert-item{padding:0;border:0;align-items:flex-start}
@@ -71,6 +72,14 @@
 .alert-actions .mini-button{font-size:10px;padding:6px 9px}
 .alert-actions .alert-agree{border-color:#3b5944;color:#b5d9bd;background:#111a14}
 .alert-actions .alert-disagree{border-color:#5a3737;color:#e0adad;background:#1a1111}
+
+
+/* Clear chapter-vs-day completion status. */
+.chapter-progress-inline{display:grid;gap:3px;margin:7px 0 9px;padding:7px 9px;border:1px solid #3a3326;border-radius:8px;background:#17140f}
+.chapter-progress-inline strong{font-size:10px;color:#e1c58e;letter-spacing:.25px}
+.chapter-progress-inline.complete{border-color:#31513a;background:#111a14}
+.chapter-progress-inline.complete strong{color:#a8d2b2}
+.chapter-coverage-note{font-size:9px;color:#888;line-height:1.4}
 
 </style>
 </head>
@@ -92,7 +101,7 @@
     <div class="top-meta">
       <div class="clock"><strong id="clock">--:--:--</strong><span id="todayLabel">Loading date…</span></div>
       <div class="cloud-pill" title="Firebase connection status"><span class="dot" id="cloudDot"></span><span id="cloudText">Connecting…</span></div>
-      <button id="notificationsBtn" class="icon-button" aria-label="Notifications">♧<span id="notificationCount" class="count hidden">0</span></button>
+      <button id="notificationsBtn" class="icon-button" type="button" aria-label="Notifications" title="Open notifications (does not share your screen)">🔔<span id="notificationCount" class="count hidden">0</span></button>
     </div>
   </header>
 
@@ -215,6 +224,7 @@
           <button class="button" id="copyFirebaseUrlBtn" type="button" style="margin:8px 0 2px">Copy Realtime Database URL</button>
           <p style="color:#888;font-size:10px;margin:10px 0 0">Database URL: <b>https://time-tabel-f975f-default-rtdb.firebaseio.com</b></p>
           <p style="color:#999;font-size:10px;line-height:1.7;margin-top:10px">Storage paths: <b>studyCommandCenter/template</b> mein complete 150-day roadmap + weekly routine; <b>studyCommandCenter/progress</b> mein task status, subject changes, change decisions, busy blocks, backlog, history, XP, day modes aur settings. Changes automatically cloud sync hote hain.</p>
+          <p style="color:#888;font-size:10px;line-height:1.7;margin-top:7px">Single-user mode: koi signup, anonymous UID ya separate profile nahi. Har device isi ek template node aur isi ek progress node ko fetch/save karta hai. Open-ended busy timer bhi isi progress record ka hissa hai.</p>
           <div class="notice red" style="margin-top:13px">Security warning: tumhare current Realtime Database Rules public hain. Is setting mein internet par koi bhi database data read, edit ya delete kar sakta hai. PIN 1010 sirf screen lock hai, Firebase security nahi. Is build mein no-sign-up direct connection use ho raha hai, isliye current public rules ke saath personal data private nahi rahega. Sensitive information yahan store mat karna.</div>
           <p style="color:#888;font-size:10px;line-height:1.7">Agar future mein Rules ko private/authenticated karoge, direct unauthenticated sync permission-denied dega. Us waqt authenticated user-based rules aur sign-in setup zaroori hoga.</p>
         </div>
@@ -232,3 +242,4 @@
 <script src="script.js"></script>
 </body>
 </html>
+
